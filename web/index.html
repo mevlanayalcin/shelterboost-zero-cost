@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ShelterBoost Zero-Cost — sponsor the pets who wait longest</title>
+    <meta
+      name="description"
+      content="ShelterBoost Zero-Cost ranks shelter pets by predicted time-to-adoption entirely in the browser with int8 ONNX. No servers, no API keys, no scraped listings."
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script
+      defer
+      data-ort-cdn
+      src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.wasm.min.js"
+      crossorigin="anonymous"
+    ></script>
+    <script type="module" src="js/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+
+    <header class="site-header" role="banner">
+      <div class="wrap header-inner">
+        <div class="brand">
+          <p class="brand-mark" aria-hidden="true">SB</p>
+          <div>
+            <p class="brand-name">ShelterBoost</p>
+            <p class="brand-sub">Zero-Cost edition</p>
+          </div>
+        </div>
+        <p class="tagline">
+          Client-side adoption triage for small rescues. Sponsorship goes to the long-stayers, not the
+          photogenic favourites.
+        </p>
+        <ul class="badges" aria-label="Deployment facts">
+          <li class="badge" id="engine-badge" data-state="loading">Loading engine…</li>
+          <li class="badge badge-quiet">$0.00 GPU inference</li>
+          <li class="badge badge-quiet">MIT licence</li>
+          <li class="badge badge-quiet">No API keys</li>
+        </ul>
+      </div>
+    </header>
+
+    <main id="main" class="wrap" tabindex="-1">
+      <h1>Sponsor the pets who wait longest</h1>
+      <p class="lede">
+        Four folds of the student models run locally in your browser through WebAssembly. Listings and
+        photos never leave the device; the sponsor ledger only ever sees aggregate numbers.
+      </p>
+
+      <div class="tabs" role="tablist" aria-label="ShelterBoost tools">
+        <button
+          type="button"
+          class="tab"
+          role="tab"
+          id="tab-queue"
+          aria-controls="panel-queue"
+          aria-selected="true"
+          tabindex="0"
+        >
+          Priority queue
+        </button>
+        <button
+          type="button"
+          class="tab"
+          role="tab"
+          id="tab-diagnostic"
+          aria-controls="panel-diagnostic"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          Intake &amp; photo diagnostic
+        </button>
+        <button
+          type="button"
+          class="tab"
+          role="tab"
+          id="tab-trust"
+          aria-controls="panel-trust"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          Anti-abuse ledger
+        </button>
+        <button
+          type="button"
+          class="tab"
+          role="tab"
+          id="tab-costs"
+          aria-controls="panel-costs"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          Costs &amp; validation
+        </button>
+      </div>
+
+      <section
+        class="panel"
+        id="panel-queue"
+        role="tabpanel"
+        aria-labelledby="tab-queue"
+        tabindex="0"
+      >
+        <h2>Priority queue</h2>
+        <p class="panel-lede">
+          Ranked by <strong>P(wait &gt; 30 days)</strong> from the distilled adoption student. Fair
+          allocation favours long stays and untreated medical needs, and caps any single pet at a quarter
+          of the pool.
+        </p>
+
+        <form class="controls" id="queue-controls" novalidate>
+          <div class="field">
+            <label for="pool-amount">Sponsor pool (USD)</label>
+            <input
+              type="number"
+              id="pool-amount"
+              name="pool-amount"
+              value="6000"
+              min="50"
+              max="50000"
+              step="50"
+              inputmode="numeric"
+              aria-describedby="pool-help"
+            />
+            <p class="help" id="pool-help">Between 50 and 50,000 USD. Allocation is recalculated live.</p>
+          </div>
+          <div class="field">
+            <label for="queue-sort">Sort by</label>
+            <select id="queue-sort" name="queue-sort" aria-describedby="sort-help">
+              <option value="risk">P(wait &gt; 30d), highest first</option>
+              <option value="days">Days in care, longest first</option>
+              <option value="need">Medical need, highest first</option>
+              <option value="pawpularity">Pawpularity, lowest first</option>
+            </select>
+            <p class="help" id="sort-help">Sorting never changes the allocation maths.</p>
+          </div>
+        </form>
+
+        <p class="status" id="queue-status" role="status"></p>
+
+        <div
+          class="table-shell"
+          tabindex="0"
+          role="region"
+          aria-label="Priority queue table, scrollable"
+        >
+          <table class="responsive-table" id="queue-table">
+            <caption>
+              Fictional demo listings scored locally. Risk is P(wait &gt; 30 days).
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Pet</th>
+                <th scope="col">Days in care</th>
+                <th scope="col">Risk</th>
+                <th scope="col">Pawpularity</th>
+                <th scope="col">Medical need</th>
+                <th scope="col">Suggested</th>
+                <th scope="col">Pledge</th>
+              </tr>
+            </thead>
+            <tbody id="queue-body"></tbody>
+          </table>
+        </div>
+
+        <h3>Allocation summary</h3>
+        <dl class="summary-grid" id="allocation-summary"></dl>
+        <p class="status" id="pledge-status" role="status"></p>
+      </section>
+
+      <section
+        class="panel"
+        id="panel-diagnostic"
+        role="tabpanel"
+        aria-labelledby="tab-diagnostic"
+        tabindex="0"
+        hidden
+      >
+        <h2>Intake &amp; photo diagnostic</h2>
+        <p class="panel-lede">
+          Describe an unseen pet, optionally drop a photo, and read the two student heads plus the
+          counterfactual lift tips. Descriptions are scrubbed of leakage phrases before scoring.
+        </p>
+
+        <form id="diagnostic-form" class="diagnostic" novalidate>
+          <fieldset>
+            <legend>Intake attributes</legend>
+            <div class="field-grid">
+              <div class="field">
+                <label for="f-name">Pet name</label>
+                <input type="text" id="f-name" name="name" value="Marlow" maxlength="40" />
+              </div>
+              <div class="field">
+                <label for="f-type">Species</label>
+                <select id="f-type" name="Type">
+                  <option value="1">Dog</option>
+                  <option value="2">Cat</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-age">Age in months</label>
+                <input
+                  type="number"
+                  id="f-age"
+                  name="Age"
+                  value="36"
+                  min="1"
+                  max="240"
+                  step="1"
+                  inputmode="numeric"
+                  aria-describedby="age-help"
+                />
+                <p class="help" id="age-help">1 to 240 months; 12 months is one year.</p>
+              </div>
+              <div class="field">
+                <label for="f-breed1">Breed code</label>
+                <input
+                  type="number"
+                  id="f-breed1"
+                  name="Breed1"
+                  value="307"
+                  min="1"
+                  max="307"
+                  step="1"
+                  inputmode="numeric"
+                />
+              </div>
+              <div class="field">
+                <label for="f-breed2">Second breed code</label>
+                <input
+                  type="number"
+                  id="f-breed2"
+                  name="Breed2"
+                  value="0"
+                  min="0"
+                  max="307"
+                  step="1"
+                  inputmode="numeric"
+                  aria-describedby="breed2-help"
+                />
+                <p class="help" id="breed2-help">0 means a single breed.</p>
+              </div>
+              <div class="field">
+                <label for="f-gender">Gender</label>
+                <select id="f-gender" name="Gender">
+                  <option value="1">Male</option>
+                  <option value="2">Female</option>
+                  <option value="3">Mixed group</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-maturity">Maturity size</label>
+                <select id="f-maturity" name="MaturitySize">
+                  <option value="1">Small</option>
+                  <option value="2">Medium</option>
+                  <option value="3">Large</option>
+                  <option value="4">Extra large</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-fur">Fur length</label>
+                <select id="f-fur" name="FurLength">
+                  <option value="1">Short</option>
+                  <option value="2">Medium</option>
+                  <option value="3">Long</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-vaccinated">Vaccinated</label>
+                <select id="f-vaccinated" name="Vaccinated">
+                  <option value="1">Yes</option>
+                  <option value="2">No</option>
+                  <option value="3">Not sure</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-dewormed">Dewormed</label>
+                <select id="f-dewormed" name="Dewormed">
+                  <option value="1">Yes</option>
+                  <option value="2">No</option>
+                  <option value="3">Not sure</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-sterilized">Sterilised</label>
+                <select id="f-sterilized" name="Sterilized">
+                  <option value="1">Yes</option>
+                  <option value="2">No</option>
+                  <option value="3">Not sure</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-health">Health</label>
+                <select id="f-health" name="Health">
+                  <option value="1">Healthy</option>
+                  <option value="2">Minor injury</option>
+                  <option value="3">Serious injury</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-state">State code</label>
+                <input
+                  type="number"
+                  id="f-state"
+                  name="State"
+                  value="7"
+                  min="1"
+                  max="15"
+                  step="1"
+                  inputmode="numeric"
+                />
+              </div>
+              <div class="field">
+                <label for="f-color1">Primary colour code</label>
+                <input
+                  type="number"
+                  id="f-color1"
+                  name="Color1"
+                  value="2"
+                  min="1"
+                  max="7"
+                  step="1"
+                  inputmode="numeric"
+                />
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Description and photo</legend>
+            <div class="field">
+              <label for="f-description">Listing description</label>
+              <textarea
+                id="f-description"
+                name="Description"
+                rows="4"
+                aria-describedby="description-help"
+              >Marlow is a calm two-year-old who walks politely on a lead and loves other dogs.</textarea>
+              <p class="help" id="description-help">
+                Leakage phrases such as “reserved” or “urgent” are stripped before scoring and reported.
+              </p>
+            </div>
+
+            <div class="field">
+              <label for="photo-input">Photo (optional, stays on this device)</label>
+              <input type="file" id="photo-input" name="photo" accept="image/*" aria-describedby="photo-help" />
+              <p class="help" id="photo-help">
+                Any JPEG or PNG. The image is drawn to an offscreen canvas to compute composition metrics
+                and a 64-bit perceptual hash.
+              </p>
+              <div class="dropzone" id="photo-dropzone">
+                <p>Drop a photo here, or use the file picker above.</p>
+              </div>
+            </div>
+          </fieldset>
+
+          <button type="submit" class="primary" id="diagnose-button">Run diagnostic</button>
+          <p class="status" id="diagnostic-status" role="status"></p>
+        </form>
+
+        <div class="results" id="diagnostic-results" aria-live="polite">
+          <p class="empty">Run a diagnostic to see the adoption and Pawpularity students.</p>
+        </div>
+      </section>
+
+      <section
+        class="panel"
+        id="panel-trust"
+        role="tabpanel"
+        aria-labelledby="tab-trust"
+        tabindex="0"
+        hidden
+      >
+        <h2>Anti-abuse &amp; trust ledger</h2>
+        <p class="panel-lede">
+          Every pledge passes a sliding-window rate limiter, a velocity burst detector, a duplicate-photo
+          check, a per-session daily cap, and a sponsor-pool guard. Rejections land in the audit log.
+        </p>
+
+        <div class="button-row">
+          <button type="button" id="simulate-duplicate">Upload a duplicate photo</button>
+          <button type="button" id="simulate-bot">Simulate a bot pledge burst</button>
+          <button type="button" id="simulate-human">Simulate a human donor</button>
+          <button type="button" id="reset-ledger">Reset ledger</button>
+        </div>
+
+        <p class="status" id="trust-status" role="status"></p>
+
+        <h3>Ledger state</h3>
+        <dl class="summary-grid" id="trust-summary"></dl>
+
+        <h3>Anomaly log</h3>
+        <div class="table-shell" tabindex="0" role="region" aria-label="Anomaly log, scrollable">
+          <table class="responsive-table" id="trust-table">
+            <caption>
+              Anomalies raised by the in-browser ledger. Empty until you trigger one.
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Sequence</th>
+                <th scope="col">Type</th>
+                <th scope="col">Session</th>
+                <th scope="col">Detail</th>
+              </tr>
+            </thead>
+            <tbody id="trust-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section
+        class="panel"
+        id="panel-costs"
+        role="tabpanel"
+        aria-labelledby="tab-costs"
+        tabindex="0"
+        hidden
+      >
+        <h2>Costs &amp; validation</h2>
+        <p class="panel-lede">
+          The models are quantised to int8 and shipped as static files, so inference costs nothing per
+          request. Everything below is measured by <code>bash verify.sh</code>, not promised.
+        </p>
+
+        <h3>Cross-validation ledger</h3>
+        <div class="table-shell" tabindex="0" role="region" aria-label="Cross-validation ledger, scrollable">
+          <table class="responsive-table" id="cv-table">
+            <caption>
+              Grouped 5-fold CV. Thresholds are fitted on four folds and scored on the fifth.
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Feature set</th>
+                <th scope="col">QWK rounded</th>
+                <th scope="col">QWK full-OOF</th>
+                <th scope="col">QWK nested</th>
+                <th scope="col">ROC-AUC</th>
+                <th scope="col">Brier</th>
+                <th scope="col">Leak-flagged rows</th>
+              </tr>
+            </thead>
+            <tbody id="cv-body"></tbody>
+          </table>
+        </div>
+
+        <h3>Leakage audit</h3>
+        <dl class="summary-grid" id="leakage-summary"></dl>
+
+        <h3>Cost per 1,000 active users</h3>
+        <form class="controls" id="cost-form" novalidate>
+          <div class="field">
+            <label for="cost-users">Active users</label>
+            <input
+              type="number"
+              id="cost-users"
+              name="users"
+              value="1000"
+              min="100"
+              max="1000000"
+              step="100"
+              inputmode="numeric"
+            />
+          </div>
+          <div class="field">
+            <label for="cost-donation">Average donation (USD)</label>
+            <input
+              type="number"
+              id="cost-donation"
+              name="donation"
+              value="18"
+              min="1"
+              max="500"
+              step="1"
+              inputmode="numeric"
+            />
+          </div>
+          <div class="field">
+            <label for="cost-conversion">Donor conversion rate (%)</label>
+            <input
+              type="number"
+              id="cost-conversion"
+              name="conversion"
+              value="6"
+              min="0"
+              max="100"
+              step="0.5"
+              inputmode="decimal"
+            />
+          </div>
+        </form>
+        <dl class="summary-grid" id="cost-summary" aria-live="polite"></dl>
+
+        <h3>Attestations</h3>
+        <ul class="attestations">
+          <li>MIT licence, no attribution required beyond the LICENSE file.</li>
+          <li>Zero API keys in the repository, the web app, or the model metadata.</li>
+          <li>Zero calls to petfinder.my; demo listings are hand-written fiction.</li>
+          <li>Datasets never leave the training host and are never shipped to the browser.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="site-footer" role="contentinfo">
+      <div class="wrap">
+        <p>
+          ShelterBoost Zero-Cost · MIT · client-side int8 ONNX ·
+          <span id="footer-engine">engine pending</span>
+        </p>
+        <p class="fineprint">
+          Fictional demo data only. No scraped listings, no photos of real pets, no personal data
+          processed on a server.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,1067 @@
+{
+  "project": "ShelterBoost Zero-Cost",
+  "version": "1.0.0",
+  "license": "MIT",
+  "source": "synthetic_self_test",
+  "generated_epoch": 1797942986,
+  "seed": 42,
+  "student_features": [
+    "Type",
+    "Age",
+    "Breed1",
+    "Breed2",
+    "Gender",
+    "Color1",
+    "Color2",
+    "Color3",
+    "MaturitySize",
+    "FurLength",
+    "Vaccinated",
+    "Dewormed",
+    "Sterilized",
+    "Health",
+    "State",
+    "age_log",
+    "is_mixed_breed",
+    "medical_score",
+    "is_baby",
+    "desc_len_clean",
+    "desc_word_count",
+    "has_desc",
+    "desc_leak_flagged",
+    "photo_brightness",
+    "photo_contrast",
+    "photo_sharpness",
+    "photo_entropy",
+    "photo_center_ratio",
+    "photo_aspect_ratio"
+  ],
+  "teacher_intake_features": [
+    "Type",
+    "Age",
+    "Breed1",
+    "Breed2",
+    "Gender",
+    "Color1",
+    "Color2",
+    "Color3",
+    "MaturitySize",
+    "FurLength",
+    "Vaccinated",
+    "Dewormed",
+    "Sterilized",
+    "Health",
+    "State",
+    "age_log",
+    "is_mixed_breed",
+    "medical_score",
+    "is_baby",
+    "desc_svd_0",
+    "desc_svd_1",
+    "desc_svd_2",
+    "desc_svd_3",
+    "desc_len_clean",
+    "desc_word_count",
+    "has_desc",
+    "desc_leak_flagged",
+    "photo_brightness",
+    "photo_contrast",
+    "photo_sharpness",
+    "photo_entropy",
+    "photo_center_ratio",
+    "photo_aspect_ratio"
+  ],
+  "feature_medians": {
+    "Type": 2.0,
+    "Age": 57.0,
+    "Breed1": 20.0,
+    "Breed2": 0.0,
+    "Gender": 2.0,
+    "Color1": 4.0,
+    "Color2": 3.0,
+    "Color3": 0.0,
+    "MaturitySize": 3.0,
+    "FurLength": 2.0,
+    "Vaccinated": 1.0,
+    "Dewormed": 1.0,
+    "Sterilized": 1.0,
+    "Health": 1.0,
+    "State": 8.0,
+    "age_log": 4.060443010546419,
+    "is_mixed_breed": 0.0,
+    "medical_score": 0.75,
+    "is_baby": 0.0,
+    "desc_len_clean": 120.0,
+    "desc_word_count": 15.0,
+    "has_desc": 1.0,
+    "desc_leak_flagged": 0.0,
+    "photo_brightness": 0.5379100260678007,
+    "photo_contrast": 0.2269927891902771,
+    "photo_sharpness": 0.30248538485309706,
+    "photo_entropy": 0.64779502719392,
+    "photo_center_ratio": 0.5717160067690641,
+    "photo_aspect_ratio": 0.9874461629773221
+  },
+  "scaler": {
+    "mean": [
+      1.5208333333333333,
+      59.880833333333335,
+      19.9625,
+      5.525,
+      1.985,
+      4.006666666666667,
+      3.4541666666666666,
+      1.0875,
+      2.5175,
+      2.0033333333333334,
+      1.4466666666666668,
+      1.5058333333333334,
+      1.5575,
+      1.295,
+      8.096666666666666,
+      3.8532898371418316,
+      0.2658333333333333,
+      0.64875,
+      0.235,
+      120.9475,
+      14.759166666666667,
+      1.0,
+      0.15,
+      0.5420883525442332,
+      0.22585553341157114,
+      0.3035460455828191,
+      0.6530960886056224,
+      0.575145037509501,
+      0.9885790214439233
+    ],
+    "scale": [
+      0.4995657836784083,
+      34.74087361172075,
+      11.214028138155056,
+      10.83802142152032,
+      0.812265350732136,
+      1.954044239235358,
+      2.2714678012734897,
+      2.0546314551925526,
+      1.1006181974993265,
+      0.8175097688848876,
+      0.6636933696285423,
+      0.6806609328847628,
+      0.7094789754930492,
+      0.587061893386606,
+      4.319026382055207,
+      0.8400298305284916,
+      0.44177592988099995,
+      0.24272433781280908,
+      0.4239988207530771,
+      31.333178534635344,
+      3.7823492662923424,
+      1.0,
+      0.35707142142714243,
+      0.175952820296835,
+      0.0966428110777914,
+      0.16758978689623402,
+      0.1550261032431812,
+      0.14115796499447997,
+      0.2721014392609365
+    ]
+  },
+  "adoption_student": {
+    "onnx": "shelterboost_adoption_int8.onnx",
+    "input_shape": [
+      1,
+      29
+    ],
+    "output_range": [
+      0.0,
+      4.0
+    ],
+    "risk_logistic": {
+      "a": 1.6435563146114305,
+      "b": -5.147106415565714
+    },
+    "oof_mae": 0.3195692665803574,
+    "oof_spearman": 0.894185115569846,
+    "parity": {
+      "max_abs_diff": 0.02921915054321289,
+      "spearman": 0.9989468864468863,
+      "parity_ok": true,
+      "n_samples": 64
+    }
+  },
+  "pawpularity_student": {
+    "onnx": "shelterboost_pawpularity_int8.onnx",
+    "features": [
+      "Subject Focus",
+      "Eyes",
+      "Face",
+      "Near",
+      "Action",
+      "Accessory",
+      "Group",
+      "Collage",
+      "Human",
+      "Occlusion",
+      "Info",
+      "Blur",
+      "photo_brightness",
+      "photo_contrast",
+      "photo_sharpness",
+      "photo_entropy",
+      "photo_center_ratio",
+      "photo_aspect_ratio"
+    ],
+    "input_shape": [
+      1,
+      18
+    ],
+    "output_range": [
+      1.0,
+      100.0
+    ],
+    "parity": {
+      "max_abs_diff": 0.29247283935546875,
+      "spearman": 0.9987179487179487,
+      "parity_ok": true,
+      "n_samples": 64
+    }
+  },
+  "thresholds": [
+    1.198438699686895,
+    1.8466762655418427,
+    2.3329615519836375,
+    2.9967251076627486
+  ],
+  "leak_blocklist": [
+    "adopted",
+    "reserved",
+    "home found",
+    "rehomed",
+    "urgent",
+    "fostered out",
+    "already found",
+    "found a home",
+    "got a home",
+    "no longer available"
+  ],
+  "top_dropped_ngrams": [
+    {
+      "ngram": "kaggleleak",
+      "folds": 5
+    },
+    {
+      "ngram": "kaggleleak kaggleleak",
+      "folds": 5
+    }
+  ],
+  "counterfactual_tips": [
+    {
+      "id": "brightness_low",
+      "feature": "photo_brightness",
+      "op": "lt",
+      "value": 0.42,
+      "title": "Brighten the hero photo",
+      "detail": "Photos under 42% mean luminance lose detail on mobile screens. Shoot near a window or lift exposure ~+0.15 EV.",
+      "est_delta_pawpularity": 4.5
+    },
+    {
+      "id": "brightness_high",
+      "feature": "photo_brightness",
+      "op": "gt",
+      "value": 0.88,
+      "title": "Recover blown-out highlights",
+      "detail": "Highlights above 88% clip fur texture. Pull exposure down ~-0.2 EV so the face keeps detail.",
+      "est_delta_pawpularity": 2.5
+    },
+    {
+      "id": "contrast_low",
+      "feature": "photo_contrast",
+      "op": "lt",
+      "value": 0.16,
+      "title": "Add tonal separation",
+      "detail": "Flat lighting merges the pet with the background. Use side light or a gentle S-curve in post.",
+      "est_delta_pawpularity": 3.2
+    },
+    {
+      "id": "sharpness_low",
+      "feature": "photo_sharpness",
+      "op": "lt",
+      "value": 0.18,
+      "title": "Sharpen the face",
+      "detail": "Soft focus reads as an old listing. Focus on the eyes and keep shutter speed >= 1/250 s.",
+      "est_delta_pawpularity": 4.0
+    },
+    {
+      "id": "center_low",
+      "feature": "photo_center_ratio",
+      "op": "lt",
+      "value": 0.55,
+      "title": "Center the pet in frame",
+      "detail": "The subject is drifting toward the border. Crop so the face sits in the central third.",
+      "est_delta_pawpularity": 2.8
+    },
+    {
+      "id": "entropy_low",
+      "feature": "photo_entropy",
+      "op": "lt",
+      "value": 0.62,
+      "title": "Introduce a calm, distinct background",
+      "detail": "Very plain backgrounds flatten attention. A soft, uncluttered backdrop adds context without noise.",
+      "est_delta_pawpularity": 2.0
+    },
+    {
+      "id": "score_low",
+      "feature": "pawpularity",
+      "op": "lt",
+      "value": 45.0,
+      "title": "Reshoot the cover photo",
+      "detail": "Below 45/100 the listing thumbnail rarely earns a click. A single clean, eye-level portrait usually lifts attention most.",
+      "est_delta_pawpularity": 6.0
+    }
+  ],
+  "cv_metrics": {
+    "intake_only": {
+      "tag": "intake_only",
+      "n_rows": 1200,
+      "n_features": 33,
+      "excluded_post_outcome": [
+        "Quantity",
+        "Fee",
+        "VideoAmt",
+        "PhotoAmt"
+      ],
+      "thresholds": [
+        1.198438699686895,
+        1.8466762655418427,
+        2.3329615519836375,
+        2.9967251076627486
+      ],
+      "nested_threshold_details": [
+        {
+          "fold": 0,
+          "threshold_fit_rows": 962,
+          "held_out_rows": 238,
+          "thresholds": [
+            1.1776,
+            1.5616,
+            2.3188,
+            2.9998
+          ]
+        },
+        {
+          "fold": 1,
+          "threshold_fit_rows": 952,
+          "held_out_rows": 248,
+          "thresholds": [
+            1.0969,
+            1.8675,
+            2.3039,
+            3.0446
+          ]
+        },
+        {
+          "fold": 2,
+          "threshold_fit_rows": 962,
+          "held_out_rows": 238,
+          "thresholds": [
+            1.3093,
+            1.8492,
+            2.3502,
+            2.4311
+          ]
+        },
+        {
+          "fold": 3,
+          "threshold_fit_rows": 962,
+          "held_out_rows": 238,
+          "thresholds": [
+            1.1964,
+            1.8832,
+            2.3262,
+            2.991
+          ]
+        },
+        {
+          "fold": 4,
+          "threshold_fit_rows": 962,
+          "held_out_rows": 238,
+          "thresholds": [
+            1.3636,
+            1.859,
+            2.2746,
+            3.0469
+          ]
+        }
+      ],
+      "qwk_rounded_raw": 0.4732644017725258,
+      "qwk_argmax_raw": 0.407751631402017,
+      "qwk_oof_optimized": 0.5407762756214566,
+      "qwk_nested_oof": 0.5067681895093062,
+      "auc_wait_gt_30d": 0.7492534722222223,
+      "pr_auc_wait_gt_30d": 0.42074618424613847,
+      "brier_raw": 0.15030572166838133,
+      "brier_platt_calibrated": 0.1394211003005474,
+      "platt": {
+        "a": 0.5014554445909373,
+        "b": -0.5453013673270282
+      },
+      "oof_mae": 0.9765919316517963,
+      "oof_rmse": 1.1902548946745724,
+      "families": [
+        {
+          "name": "lightgbm",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.1731
+        },
+        {
+          "name": "xgboost",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.4239
+        },
+        {
+          "name": "catboost",
+          "has_classifier": false,
+          "fell_back": true,
+          "fallback": "HistGradientBoostingRegressor",
+          "error": "CatBoostError"
+        },
+        {
+          "name": "ridge",
+          "has_classifier": false,
+          "fell_back": false,
+          "regression_mae": 0.9122
+        },
+        {
+          "name": "lightgbm",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.1667
+        },
+        {
+          "name": "xgboost",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.4064
+        },
+        {
+          "name": "catboost",
+          "has_classifier": false,
+          "fell_back": true,
+          "fallback": "HistGradientBoostingRegressor",
+          "error": "CatBoostError"
+        },
+        {
+          "name": "ridge",
+          "has_classifier": false,
+          "fell_back": false,
+          "regression_mae": 0.9093
+        },
+        {
+          "name": "lightgbm",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.1695
+        },
+        {
+          "name": "xgboost",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.4285
+        },
+        {
+          "name": "catboost",
+          "has_classifier": false,
+          "fell_back": true,
+          "fallback": "HistGradientBoostingRegressor",
+          "error": "CatBoostError"
+        },
+        {
+          "name": "ridge",
+          "has_classifier": false,
+          "fell_back": false,
+          "regression_mae": 0.915
+        },
+        {
+          "name": "lightgbm",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.1729
+        },
+        {
+          "name": "xgboost",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.4386
+        },
+        {
+          "name": "catboost",
+          "has_classifier": false,
+          "fell_back": true,
+          "fallback": "HistGradientBoostingRegressor",
+          "error": "CatBoostError"
+        },
+        {
+          "name": "ridge",
+          "has_classifier": false,
+          "fell_back": false,
+          "regression_mae": 0.9196
+        },
+        {
+          "name": "lightgbm",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.1697
+        },
+        {
+          "name": "xgboost",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.4337
+        },
+        {
+          "name": "catboost",
+          "has_classifier": false,
+          "fell_back": true,
+          "fallback": "HistGradientBoostingRegressor",
+          "error": "CatBoostError"
+        },
+        {
+          "name": "ridge",
+          "has_classifier": false,
+          "fell_back": false,
+          "regression_mae": 0.9393
+        }
+      ],
+      "text_leak_report": {
+        "blocklist_terms": [
+          "adopted",
+          "reserved",
+          "home found",
+          "rehomed",
+          "urgent",
+          "fostered out",
+          "already found",
+          "found a home",
+          "got a home",
+          "no longer available"
+        ],
+        "corr_threshold": 0.15,
+        "flagged_rows": 180,
+        "flagged_row_fraction": 0.15,
+        "dropped_ngram_total": 10,
+        "top_dropped_ngrams": [
+          {
+            "ngram": "kaggleleak",
+            "folds": 5
+          },
+          {
+            "ngram": "kaggleleak kaggleleak",
+            "folds": 5
+          }
+        ],
+        "dropped_correlations": {
+          "kaggleleak": -0.2849,
+          "kaggleleak kaggleleak": -0.2819
+        },
+        "svd_dims_per_fold": [
+          4,
+          4,
+          4,
+          4,
+          4
+        ]
+      }
+    },
+    "full_offline": {
+      "tag": "full_offline",
+      "n_rows": 1200,
+      "n_features": 37,
+      "excluded_post_outcome": [],
+      "thresholds": [
+        1.3927148758465575,
+        1.7084593565032469,
+        2.298293341578083,
+        2.525050950113143
+      ],
+      "nested_threshold_details": [
+        {
+          "fold": 0,
+          "threshold_fit_rows": 962,
+          "held_out_rows": 238,
+          "thresholds": [
+            1.3776,
+            1.7629,
+            2.2347,
+            2.533
+          ]
+        },
+        {
+          "fold": 1,
+          "threshold_fit_rows": 952,
+          "held_out_rows": 248,
+          "thresholds": [
+            1.2511,
+            1.8452,
+            2.2326,
+            2.9417
+          ]
+        },
+        {
+          "fold": 2,
+          "threshold_fit_rows": 962,
+          "held_out_rows": 238,
+          "thresholds": [
+            1.2722,
+            1.8544,
+            2.3261,
+            2.5142
+          ]
+        },
+        {
+          "fold": 3,
+          "threshold_fit_rows": 962,
+          "held_out_rows": 238,
+          "thresholds": [
+            1.394,
+            1.818,
+            2.3046,
+            2.8434
+          ]
+        },
+        {
+          "fold": 4,
+          "threshold_fit_rows": 962,
+          "held_out_rows": 238,
+          "thresholds": [
+            1.4457,
+            1.6885,
+            2.3425,
+            3.025
+          ]
+        }
+      ],
+      "qwk_rounded_raw": 0.48536801655335504,
+      "qwk_argmax_raw": 0.4052391347489581,
+      "qwk_oof_optimized": 0.5388888888888889,
+      "qwk_nested_oof": 0.516078121917538,
+      "auc_wait_gt_30d": 0.7476779513888889,
+      "pr_auc_wait_gt_30d": 0.422685842255241,
+      "brier_raw": 0.1504000751667555,
+      "brier_platt_calibrated": 0.1394556559890825,
+      "platt": {
+        "a": 0.504616747408787,
+        "b": -0.5453505542477439
+      },
+      "oof_mae": 0.9735713104758452,
+      "oof_rmse": 1.1873511614934302,
+      "families": [
+        {
+          "name": "lightgbm",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.1626
+        },
+        {
+          "name": "xgboost",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.4055
+        },
+        {
+          "name": "catboost",
+          "has_classifier": false,
+          "fell_back": true,
+          "fallback": "HistGradientBoostingRegressor",
+          "error": "CatBoostError"
+        },
+        {
+          "name": "ridge",
+          "has_classifier": false,
+          "fell_back": false,
+          "regression_mae": 0.909
+        },
+        {
+          "name": "lightgbm",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.1555
+        },
+        {
+          "name": "xgboost",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.395
+        },
+        {
+          "name": "catboost",
+          "has_classifier": false,
+          "fell_back": true,
+          "fallback": "HistGradientBoostingRegressor",
+          "error": "CatBoostError"
+        },
+        {
+          "name": "ridge",
+          "has_classifier": false,
+          "fell_back": false,
+          "regression_mae": 0.9047
+        },
+        {
+          "name": "lightgbm",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.1639
+        },
+        {
+          "name": "xgboost",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.3974
+        },
+        {
+          "name": "catboost",
+          "has_classifier": false,
+          "fell_back": true,
+          "fallback": "HistGradientBoostingRegressor",
+          "error": "CatBoostError"
+        },
+        {
+          "name": "ridge",
+          "has_classifier": false,
+          "fell_back": false,
+          "regression_mae": 0.9104
+        },
+        {
+          "name": "lightgbm",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.1647
+        },
+        {
+          "name": "xgboost",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.401
+        },
+        {
+          "name": "catboost",
+          "has_classifier": false,
+          "fell_back": true,
+          "fallback": "HistGradientBoostingRegressor",
+          "error": "CatBoostError"
+        },
+        {
+          "name": "ridge",
+          "has_classifier": false,
+          "fell_back": false,
+          "regression_mae": 0.9135
+        },
+        {
+          "name": "lightgbm",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.16
+        },
+        {
+          "name": "xgboost",
+          "has_classifier": true,
+          "fell_back": false,
+          "regression_mae": 0.4126
+        },
+        {
+          "name": "catboost",
+          "has_classifier": false,
+          "fell_back": true,
+          "fallback": "HistGradientBoostingRegressor",
+          "error": "CatBoostError"
+        },
+        {
+          "name": "ridge",
+          "has_classifier": false,
+          "fell_back": false,
+          "regression_mae": 0.9368
+        }
+      ],
+      "text_leak_report": {
+        "blocklist_terms": [
+          "adopted",
+          "reserved",
+          "home found",
+          "rehomed",
+          "urgent",
+          "fostered out",
+          "already found",
+          "found a home",
+          "got a home",
+          "no longer available"
+        ],
+        "corr_threshold": 0.15,
+        "flagged_rows": 180,
+        "flagged_row_fraction": 0.15,
+        "dropped_ngram_total": 10,
+        "top_dropped_ngrams": [
+          {
+            "ngram": "kaggleleak",
+            "folds": 5
+          },
+          {
+            "ngram": "kaggleleak kaggleleak",
+            "folds": 5
+          }
+        ],
+        "dropped_correlations": {
+          "kaggleleak": -0.2849,
+          "kaggleleak kaggleleak": -0.2819
+        },
+        "svd_dims_per_fold": [
+          4,
+          4,
+          4,
+          4,
+          4
+        ]
+      }
+    },
+    "pawpularity": {
+      "n_rows": 600,
+      "n_folds": 5,
+      "features": [
+        "Subject Focus",
+        "Eyes",
+        "Face",
+        "Near",
+        "Action",
+        "Accessory",
+        "Group",
+        "Collage",
+        "Human",
+        "Occlusion",
+        "Info",
+        "Blur",
+        "photo_brightness",
+        "photo_contrast",
+        "photo_sharpness",
+        "photo_entropy",
+        "photo_center_ratio",
+        "photo_aspect_ratio"
+      ],
+      "target_range": [
+        1.0,
+        100.0
+      ],
+      "blend": {
+        "rmse": 7.354951218933792,
+        "mae": 5.83692648175299,
+        "spearman": 0.5742361816662552
+      },
+      "families": {
+        "ridge": {
+          "rmse": 6.960196666330582,
+          "mae": 5.526395072937012,
+          "spearman": 0.6309387698688337
+        },
+        "lightgbm": {
+          "rmse": 7.783674239824274,
+          "mae": 6.162927574316471,
+          "spearman": 0.5209973768496792
+        },
+        "hist_gbr": {
+          "rmse": 7.824947761291269,
+          "mae": 6.178839132087471,
+          "spearman": 0.5146679351854709
+        }
+      }
+    }
+  },
+  "js_fallback": {
+    "adoption_linear": {
+      "coef": [
+        0.2529125413181695,
+        0.01362278329198557,
+        0.002359206810633191,
+        -0.00031731349495677885,
+        -0.004740986869001779,
+        0.00744230592825276,
+        -0.015237982109866424,
+        0.007852528725205492,
+        0.11522462503700287,
+        -0.029731986943769093,
+        0.12993699430252081,
+        0.06303983161548611,
+        0.15496110219343126,
+        0.251450319922577,
+        -0.0034412960392327155,
+        -0.042132084179089035,
+        0.03400782643288751,
+        -1.5463498134868705,
+        0.07452823988133368,
+        -0.014301746778049778,
+        0.06083595537910673,
+        0.0,
+        0.01574659673248903,
+        -0.07906586342977029,
+        -0.12524857235518472,
+        0.21323173982238233,
+        -0.09976608121771884,
+        0.13284266342985146,
+        -0.04252964995276734
+      ],
+      "intercept": 1.7353283895184988
+    },
+    "risk_logistic": {
+      "coef": [
+        0.5330372184027398,
+        0.028039512625534026,
+        0.005114342548042798,
+        -0.014190912364243424,
+        -0.17596267748568686,
+        0.05428396841289575,
+        -0.048079892631798696,
+        0.06271720270435027,
+        0.2546782206125113,
+        0.11229774745684569,
+        0.28295300090665404,
+        -0.005426355388879256,
+        0.27006783239035576,
+        0.4729406904097138,
+        -0.02465526537926132,
+        -0.24303552704863032,
+        0.5592112409198768,
+        -2.7422058416582558,
+        0.1500779121127233,
+        -0.025003088540213714,
+        0.13605863535632262,
+        -0.4898428354309265,
+        -0.0004361621535078958,
+        -0.2613127704180722,
+        0.7894724542232927,
+        0.06556596253280457,
+        -0.09986530548249925,
+        0.2707399086668481,
+        0.2857503545477116
+      ],
+      "intercept": -2.6555654571732914
+    },
+    "pawpularity_linear": {
+      "coef": [
+        5.5499339131110395,
+        5.028909609318144,
+        4.200116002102182,
+        2.0582889381595804,
+        2.101365022304161,
+        0.4019997831151543,
+        -0.07177078528709543,
+        0.3129605225724412,
+        0.09722929308160644,
+        -1.9893367676070066,
+        -2.1912722929302646,
+        -3.144669416052589,
+        4.4909508698430995,
+        -0.085256942550399,
+        6.530929832630416,
+        -0.18202025380380718,
+        6.920081810607786,
+        -0.5366751441253158
+      ],
+      "intercept": 31.49002268957232
+    },
+    "note": "Pure-JS ridge/logistic fallback coefficients in raw feature space."
+  },
+  "cost_model": {
+    "per_1k_users": {
+      "activeUsers": 1000,
+      "donors": 60.0,
+      "avgDonationUsd": 18.0,
+      "conversionRate": 0.06,
+      "inferenceCostPer1k": 0.0,
+      "dbCostPer1k": 0.0,
+      "cdnMonthlyUsd": 0.0,
+      "monthlyHostingCostUsd": 0.0,
+      "costPer1kUsersUsd": 0.0,
+      "fundsRaisedUsd": 1080.0,
+      "netMarginUsd": 1080.0,
+      "gpuInferenceUsd": 0.0,
+      "apiKeyRequired": false,
+      "inferenceCostPer1kUsers": 0.0
+    },
+    "per_100k_users": {
+      "activeUsers": 100000,
+      "donors": 6000.0,
+      "avgDonationUsd": 18.0,
+      "conversionRate": 0.06,
+      "inferenceCostPer1k": 0.0,
+      "dbCostPer1k": 0.0,
+      "cdnMonthlyUsd": 0.45,
+      "monthlyHostingCostUsd": 0.45,
+      "costPer1kUsersUsd": 0.0045,
+      "fundsRaisedUsd": 108000.0,
+      "netMarginUsd": 107999.55,
+      "gpuInferenceUsd": 0.0,
+      "apiKeyRequired": false,
+      "inferenceCostPer1kUsers": 0.0
+    }
+  },
+  "security": {
+    "hardcoded_api_keys": 0,
+    "scraping_calls": 0,
+    "network_calls": 0
+  },
+  "isolation_audit": {
+    "rows": 1200,
+    "unique_rescuers": 85,
+    "folds": {
+      "folds": 5,
+      "hamming_threshold": 8,
+      "group_leak_folds": 0,
+      "phash_leak_folds": 0,
+      "cross_fold_phash_pairs": 0,
+      "per_fold": [
+        {
+          "fold": 0,
+          "train_rows": 962,
+          "val_rows": 238,
+          "rescuer_overlap": 0,
+          "cluster_overlap": 0,
+          "cross_fold_phash_pairs": 0
+        },
+        {
+          "fold": 1,
+          "train_rows": 952,
+          "val_rows": 248,
+          "rescuer_overlap": 0,
+          "cluster_overlap": 0,
+          "cross_fold_phash_pairs": 0
+        },
+        {
+          "fold": 2,
+          "train_rows": 962,
+          "val_rows": 238,
+          "rescuer_overlap": 0,
+          "cluster_overlap": 0,
+          "cross_fold_phash_pairs": 0
+        },
+        {
+          "fold": 3,
+          "train_rows": 962,
+          "val_rows": 238,
+          "rescuer_overlap": 0,
+          "cluster_overlap": 0,
+          "cross_fold_phash_pairs": 0
+        },
+        {
+          "fold": 4,
+          "train_rows": 962,
+          "val_rows": 238,
+          "rescuer_overlap": 0,
+          "cluster_overlap": 0,
+          "cross_fold_phash_pairs": 0
+        }
+      ]
+    },
+    "phash": {
+      "duplicate_pairs": 3594,
+      "pairs_spanning_clusters": 0
+    }
+  }
+}
