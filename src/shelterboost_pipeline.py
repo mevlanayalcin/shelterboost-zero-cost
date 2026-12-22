@@ -871,7 +871,6 @@ def build_families(seed: int = SEED) -> List[Family]:
                     iterations=220,
                     depth=4,
                     learning_rate=0.07,
-                    silent=True,
                     verbose=False,
                     allow_writing_files=False,
                     thread_count=4,
@@ -1873,13 +1872,7 @@ def _run(args: argparse.Namespace, df: pd.DataFrame, paw_df: Optional[pd.DataFra
     student_X = student_matrix(student_frame)
     student_target = intake["oof_cont"]
     student = train_student(student_X, student_target, seed=args.seed)
-    student_kfold = list(
-        KFold(
-            n_splits=min(5, max(2, len(y) // 20)),
-            shuffle=True,
-            random_state=args.seed,
-        ).split(student_X)
-    )
+    student_kfold = folds
     student_oof = np.zeros(len(y), dtype=float)
     for train_idx, val_idx in student_kfold:
         fold_student = train_student(student_X[train_idx], student_target[train_idx], seed=args.seed)
