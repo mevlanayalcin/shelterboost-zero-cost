@@ -132,7 +132,7 @@
               <option value="risk">P(wait &gt; 30d), highest first</option>
               <option value="days">Days in care, longest first</option>
               <option value="need">Medical need, highest first</option>
-              <option value="pawpularity">Pawpularity, lowest first</option>
+              <option value="pawpularity">Photo score, lowest first</option>
             </select>
             <p class="help" id="sort-help">Sorting never changes the allocation maths.</p>
           </div>
@@ -156,7 +156,7 @@
                 <th scope="col">Pet</th>
                 <th scope="col">Days in care</th>
                 <th scope="col">Risk</th>
-                <th scope="col">Pawpularity</th>
+                <th scope="col">Photo score</th>
                 <th scope="col">Medical need</th>
                 <th scope="col">Suggested</th>
                 <th scope="col">Pledge</th>
@@ -349,7 +349,8 @@
               <input type="file" id="photo-input" name="photo" accept="image/*" aria-describedby="photo-help" />
               <p class="help" id="photo-help">
                 Any JPEG or PNG. The image is drawn to an offscreen canvas to compute composition metrics
-                and a 64-bit perceptual hash.
+                and a 64-bit perceptual hash. The photo score is a composition heuristic until the vision
+                ONNX student clears its int8 parity and Spearman gate for the Jan 10 sprint.
               </p>
               <div class="dropzone" id="photo-dropzone">
                 <p>Drop a photo here, or use the file picker above.</p>
@@ -362,7 +363,10 @@
         </form>
 
         <div class="results" id="diagnostic-results" aria-live="polite">
-          <p class="empty">Run a diagnostic to see the adoption and Pawpularity students.</p>
+          <p class="empty">
+            Run a diagnostic to see the adoption student, the composition heuristic photo score, and the
+            duplicate-photo guard.
+          </p>
         </div>
       </section>
 

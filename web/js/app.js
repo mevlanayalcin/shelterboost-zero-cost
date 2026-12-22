@@ -1,16 +1,20 @@
 /**
  * ShelterBoost Zero-Cost — UI layer.
  *
- * Loads `models/shelterboost_meta.json` plus two int8 ONNX students, then wires
- * the four tabs. If onnxruntime-web cannot load (offline, CDN blocked), every
- * prediction degrades to the pure-JS ridge/logistic coefficients shipped in the
- * metadata and the header badge switches to "Offline Fallback".
+ * Loads `models/shelterboost_meta.json` plus the int8 adoption student and, only
+ * when the metadata enables it, the int8 Pawpularity vision student. The photo
+ * score falls back to the browser-side composition heuristic otherwise (that is
+ * the shipped default while the vision student is gated). If onnxruntime-web
+ * cannot load (offline, CDN blocked), every prediction degrades to the pure-JS
+ * ridge/logistic coefficients shipped in the metadata and the header badge
+ * switches to "Offline Fallback".
  *
  * No network calls other than the ONNX runtime CDN and the local model files.
  */
 
 import {
   AntiAbuseLedger,
+  COMPOSITION_HEURISTIC_LABEL,
   LEAK_BLOCKLIST,
   PHASH_HAMMING_THRESHOLD,
   allocateSponsorBudget,
@@ -22,6 +26,7 @@ import {
   extractImageMetricsFromRgba,
   extractPawFeaturesFromListing,
   gray64FromRgba,
+  resolvePawpularitySource,
   summariseAdoptionPrediction,
 } from "./shelterboost-core.js";
 
@@ -29,7 +34,7 @@ const META_URL = "models/shelterboost_meta.json";
 const DEMO_URL = "data/demo_listings.json";
 const ORT_CDN_ROOT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
 const ADOPTION_ONNX = "models/shelterboost_adoption_int8.onnx";
-const PAW_ONNX = "models/shelterboost_pawpularity_int8.onnx";
+const PAW_ONNX_NAME = "shelterboost_pawpularity_int8.onnx";
 const MAX_CANVAS_EDGE = 160;
 
 const state = {
@@ -136,13 +141,21 @@ async function initEngine() {
     }
     const options = { executionProviders: ["wasm"], graphOptimizationLevel: "all" };
     const adoptionPath = `models/${state.meta.adoption_student?.onnx ?? "shelterboost_adoption_int8.onnx"}`;
-    const pawPath = `models/${state.meta.pawpularity_student?.onnx ?? "shelterboost_pawpularity_int8.onnx"}`;
     const adoption = await ort.InferenceSession.create(adoptionPath, options);
     let paw = null;
-    if (state.meta.pawpularity_student) {
-      paw = await ort.InferenceSession.create(pawPath, options);
+    let pawReason = "pawpularity_onnx_enabled is false or missing";
+    if (resolvePawpularitySource(state.meta, { onnxAvailable: true }) === "vision-onnx") {
+      const pawPath = `models/${state.meta.pawpularity_student.onnx ?? PAW_ONNX_NAME}`;
+      try {
+        paw = await ort.InferenceSession.create(pawPath, options);
+        pawReason = "int8 vision student loaded";
+      } catch (error) {
+        pawReason = `vision student unavailable (${
+          error instanceof Error ? error.message : "ONNX session creation failed"
+        }); composition heuristic in use`;
+      }
     }
-    state.engine = { mode: "onnx", adoption, paw, reason: "int8 ONNX via WebAssembly" };
+    state.engine = { mode: "onnx", adoption, paw, reason: `int8 ONNX via WebAssembly; ${pawReason}` };
   } catch (error) {
     state.engine = {
       mode: "fallback",
@@ -361,7 +374,7 @@ function renderQueue() {
 
     tr.append(cell("numeric", `${row.listing.intakeDays} d`, "Days in care"));
     tr.append(cell("numeric", riskCell(row.summary.risk), "Risk"));
-    tr.append(cell("numeric", row.pawpularity.toFixed(1), "Pawpularity"));
+    tr.append(cell("numeric", row.pawpularity.toFixed(1), "Photo score"));
     tr.append(cell("numeric", `${Math.round(Number(row.listing.medicalNeed ?? 0) * 100)}%`, "Medical need"));
     tr.append(cell("numeric", formatUsd(share?.amountUsd ?? 0), "Suggested"));
 
@@ -380,7 +393,15 @@ function renderQueue() {
   renderAllocationSummary(allocation);
   const status = document.getElementById("queue-status");
   if (status) {
-    status.textContent = `${rows.length} listings scored by ${state.engine.mode === "onnx" ? "int8 ONNX" : "offline fallback"}.`;
+    const photoChannel =
+      resolvePawpularitySource(state.meta, {
+        onnxAvailable: state.engine.mode === "onnx" && Boolean(state.engine.paw),
+      }) === "vision-onnx"
+        ? "the int8 vision student"
+        : "the composition heuristic";
+    status.textContent = `${rows.length} listings scored by ${
+      state.engine.mode === "onnx" ? "int8 ONNX" : "offline fallback"
+    } adoption and ${photoChannel}.`;
     status.dataset.tone = "ok";
   }
 }
@@ -632,12 +653,20 @@ async function runDiagnostic() {
   const metrics = listing.photo_metrics ?? null;
   const tips = computeCounterfactualTips(metrics ?? {}, pawpularity);
   const text = describeText(listing.Description, state.meta.leak_blocklist ?? LEAK_BLOCKLIST);
+  const pawSource = resolvePawpularitySource(state.meta, {
+    onnxAvailable: state.engine.mode === "onnx" && Boolean(state.engine.paw),
+  });
 
-  renderDiagnostic({ listing, summary, pawpularity, metrics, tips, text });
-  setDiagnosticStatus("Diagnostic complete.", "ok");
+  renderDiagnostic({ listing, summary, pawpularity, metrics, tips, text, pawSource });
+  setDiagnosticStatus(
+    pawSource === "vision-onnx"
+      ? "Diagnostic complete."
+      : "Diagnostic complete. Photo score is the composition heuristic; the vision student is gated for the Jan 10 sprint.",
+    "ok",
+  );
 }
 
-function renderDiagnostic({ listing, summary, pawpularity, metrics, tips, text }) {
+function renderDiagnostic({ listing, summary, pawpularity, metrics, tips, text, pawSource }) {
   const target = document.getElementById("diagnostic-results");
   if (!target) {
     return;
@@ -661,7 +690,10 @@ function renderDiagnostic({ listing, summary, pawpularity, metrics, tips, text }
           ? "Moderate risk: a photo and copy refresh should help."
           : "Low risk: this pet is likely to move quickly.",
     ]),
-    resultCard("Pawpularity", `${pawpularity.toFixed(1)} / 100`, [
+    resultCard(pawSource === "vision-onnx" ? "Pawpularity, int8 vision student" : COMPOSITION_HEURISTIC_LABEL, `${pawpularity.toFixed(1)} / 100`, [
+      pawSource === "vision-onnx"
+        ? "int8 ONNX vision head: parity cleared and CV Spearman above the 0.25 shipping floor."
+        : "Browser-side ridge over the 12 composition flags and 6 photo metrics.",
       metrics ? "Photo composition measured from the uploaded image." : "No photo supplied; composition defaults to 0.",
       text.flagged
         ? `Leakage phrases stripped: ${text.removed.join(", ")}`
@@ -1032,8 +1064,12 @@ function renderCvTable() {
   const paw = metrics.pawpularity?.blend;
   if (paw) {
     const tr = document.createElement("tr");
+    const shipped =
+      resolvePawpularitySource(state.meta, {
+        onnxAvailable: state.engine.mode === "onnx" && Boolean(state.engine.paw),
+      }) === "vision-onnx";
     tr.append(
-      cell("", "pawpularity [1,100]", "Feature set"),
+      cell("", shipped ? "pawpularity [1,100] (int8 shipped)" : "pawpularity [1,100] (vision ONNX gated)", "Feature set"),
       cell("numeric", `RMSE ${paw.rmse.toFixed(3)}`, "QWK rounded"),
       cell("numeric", `MAE ${paw.mae.toFixed(3)}`, "QWK full-OOF"),
       cell("numeric", `rho ${paw.spearman.toFixed(3)}`, "QWK nested"),

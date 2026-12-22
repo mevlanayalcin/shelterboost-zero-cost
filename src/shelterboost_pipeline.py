@@ -34,6 +34,7 @@ import importlib.util
 import json
 import math
 import re
+import shutil
 import sys
 import time
 import warnings
@@ -73,6 +74,9 @@ N_SPLITS = 5
 PHASH_HAMMING_THRESHOLD = 8
 NGRAM_CORR_THRESHOLD = 0.15
 SVD_COMPONENTS = 4
+# The vision student may only ship to web/models/ once its int8 file clears
+# parity against the fp32 graph AND its CV rank correlation clears this floor.
+PAW_ONNX_MIN_SPEARMAN = 0.25
 
 INTAKE_COLS: Tuple[str, ...] = (
     "Type",
@@ -1453,6 +1457,43 @@ def predict_student(pipe: Pipeline, X: np.ndarray) -> np.ndarray:
     return np.asarray(pipe.predict(np.asarray(X, dtype=np.float64)), dtype=float).ravel()
 
 
+def pawpularity_onnx_gate(
+    parity: Optional[Dict[str, Any]],
+    cv_spearman: float,
+) -> Dict[str, Any]:
+    """Decide whether the int8 Pawpularity vision student may ship to the web app.
+
+    A signal-less student (uncalibrated int8 graph or a CV rank correlation at
+    chance level) must never reach ``web/models/``: the static app either ships
+    an honest vision head or falls back to its browser-side composition
+    heuristic. Both conditions are required.
+    """
+    parity_ok = bool(parity is not None and parity.get("parity_ok") is True)
+    try:
+        spearman = float(cv_spearman)
+    except (TypeError, ValueError):
+        spearman = 0.0
+    if not math.isfinite(spearman):
+        spearman = 0.0
+    enabled = bool(parity_ok and spearman >= PAW_ONNX_MIN_SPEARMAN)
+    if enabled:
+        reason = "int8 parity cleared and CV Spearman above the shipping floor"
+    else:
+        reasons = []
+        if not parity_ok:
+            reasons.append("int8 parity not cleared")
+        if spearman < PAW_ONNX_MIN_SPEARMAN:
+            reasons.append(f"CV Spearman {spearman:.4f} < {PAW_ONNX_MIN_SPEARMAN:.2f}")
+        reason = "; ".join(reasons) or "gate closed"
+    return {
+        "enabled": enabled,
+        "parity_ok": parity_ok,
+        "cv_spearman": spearman,
+        "min_cv_spearman": PAW_ONNX_MIN_SPEARMAN,
+        "reason": reason,
+    }
+
+
 # --------------------------------------------------------------------------- #
 # Cost model (mirrored in web/js/shelterboost-core.js)
 # --------------------------------------------------------------------------- #
@@ -1904,10 +1945,12 @@ def _run(args: argparse.Namespace, df: pd.DataFrame, paw_df: Optional[pd.DataFra
     paw_student_export: Optional[Dict[str, Any]] = None
     paw_student_parity: Optional[Dict[str, Any]] = None
     paw_student: Optional[Pipeline] = None
+    paw_cv_spearman = 0.0
     paw_X = np.zeros((0, len(PAW_FEATURE_COLS)), dtype=np.float32)
     paw_target = np.zeros(0, dtype=float)
     if paw_df is not None and len(paw_df) >= 20:
         pawpularity_result = run_pawpularity_cv(paw_df, n_splits=args.folds, seed=args.seed)
+        paw_cv_spearman = float((pawpularity_result.get("blend") or {}).get("spearman", 0.0))
         paw_frame = paw_df.copy()
         for col in PAW_FEATURE_COLS:
             if col not in paw_frame.columns:
@@ -1916,8 +1959,11 @@ def _run(args: argparse.Namespace, df: pd.DataFrame, paw_df: Optional[pd.DataFra
         paw_X = np.nan_to_num(paw_X, nan=0.0, posinf=0.0, neginf=0.0)
         paw_target = np.clip(np.asarray(pawpularity_result["oof"], dtype=float), 1.0, 100.0)
         paw_student = train_student(paw_X, paw_target, seed=args.seed, hidden=(32, 16), max_iter=600)
+        # Export + parity-check into artifacts/ on every run so `--self-test`
+        # exercises the ONNX path; only a cleared gate may promote the int8 file
+        # into models_dir (and therefore into web/models/).
         pawpularity_fp32 = artifacts_dir / "pawpularity_student_fp32.onnx"
-        pawpularity_int8 = models_dir / "shelterboost_pawpularity_int8.onnx"
+        pawpularity_int8 = artifacts_dir / "pawpularity_student_int8.onnx"
         paw_student_export = export_int8_student(paw_student, paw_X.shape[1], pawpularity_fp32, pawpularity_int8)
         paw_student_parity = verify_onnx_parity(
             pawpularity_fp32,
@@ -1926,7 +1972,18 @@ def _run(args: argparse.Namespace, df: pd.DataFrame, paw_df: Optional[pd.DataFra
             seed=args.seed,
         )
 
-    combined_int8_bytes = int(adoption_export["int8_bytes"] + (paw_student_export["int8_bytes"] if paw_student_export else 0))
+    paw_gate = pawpularity_onnx_gate(paw_student_parity, paw_cv_spearman)
+    paw_web_onnx = models_dir / "shelterboost_pawpularity_int8.onnx"
+    if paw_gate["enabled"] and paw_student_export is not None:
+        models_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(paw_student_export["int8_path"], paw_web_onnx)
+        paw_shipped_onnx: Optional[str] = paw_web_onnx.name
+    else:
+        paw_web_onnx.unlink(missing_ok=True)
+        paw_shipped_onnx = None
+
+    shipped_paw_bytes = int(paw_web_onnx.stat().st_size) if paw_shipped_onnx else 0
+    combined_int8_bytes = int(adoption_export["int8_bytes"] + shipped_paw_bytes)
 
     wait_prob = intake["oof_proba"][:, 4] if intake["oof_proba"].any() else 1.0 / (1.0 + np.exp(-(intake["oof_cont"] - 3.0)))
     js_fallback = {
@@ -1964,9 +2021,12 @@ def _run(args: argparse.Namespace, df: pd.DataFrame, paw_df: Optional[pd.DataFra
             "oof_spearman": student_spearman,
             "parity": adoption_parity,
         },
+        "pawpularity_onnx_enabled": paw_gate["enabled"],
+        "pawpularity_gate": paw_gate,
         "pawpularity_student": (
             {
-                "onnx": Path(paw_student_export["int8_path"]).name,
+                "enabled": paw_gate["enabled"],
+                "onnx": paw_shipped_onnx,
                 "features": list(PAW_FEATURE_COLS),
                 "input_shape": [1, int(paw_X.shape[1])],
                 "output_range": [1.0, 100.0],
@@ -2018,6 +2078,9 @@ def _run(args: argparse.Namespace, df: pd.DataFrame, paw_df: Optional[pd.DataFra
             },
             "pawpularity": (
                 {
+                    "enabled": paw_gate["enabled"],
+                    "onnx": paw_shipped_onnx,
+                    "gate": paw_gate,
                     "export": paw_student_export,
                     "parity": paw_student_parity,
                 }
@@ -2069,6 +2132,11 @@ def _print_summary(baseline: Dict[str, Any]) -> None:
     if paw.get("blend"):
         blend = paw["blend"]
         print(f"pawpularity: rmse={blend['rmse']:.3f} mae={blend['mae']:.3f} spearman={blend['spearman']:.4f}")
+    paw_student = (baseline.get("student") or {}).get("pawpularity") or {}
+    if paw_student:
+        gate = paw_student["gate"]
+        state = "shipped to web" if gate["enabled"] else "gated, browser heuristic in use"
+        print(f"pawpularity onnx: {state} ({gate['reason']})")
     print(f"onnx int8 combined bytes: {baseline['onnx_combined_int8_bytes']} (< {15 * 1024 * 1024})")
     print(f"elapsed: {baseline['elapsed_seconds']}s")
     print("=" * 78)

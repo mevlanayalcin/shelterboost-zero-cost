@@ -97,6 +97,26 @@ export const PAW_FEATURES = Object.freeze([
 
 export const PHASH_HAMMING_THRESHOLD = 8;
 
+/** Honest label for the photo score while the vision student is gated. */
+export const COMPOSITION_HEURISTIC_LABEL = "Composition Heuristic (Vision ONNX gated for Jan 10 sprint)";
+
+/**
+ * Which photo channel the UI should present.
+ *
+ * The vision student is used only when the shipped metadata enables it
+ * (`pawpularity_onnx_enabled === true` with a named ONNX file) *and* a runtime
+ * session actually exists. Anything else falls back to the browser-side
+ * composition heuristic.
+ *
+ * @param {Record<string, any>} [meta] `models/shelterboost_meta.json`
+ * @param {{onnxAvailable?: boolean}} [runtime]
+ * @returns {"vision-onnx"|"composition-heuristic"}
+ */
+export function resolvePawpularitySource(meta, runtime = {}) {
+  const enabled = meta?.pawpularity_onnx_enabled === true && Boolean(meta?.pawpularity_student?.onnx);
+  return enabled && runtime.onnxAvailable === true ? "vision-onnx" : "composition-heuristic";
+}
+
 const BLOCKLIST_SORTED = [...LEAK_BLOCKLIST].sort((a, b) => b.length - a.length);
 
 /* -------------------------------------------------------------------------- */

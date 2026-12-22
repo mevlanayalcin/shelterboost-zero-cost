@@ -1,10 +1,9 @@
 # ShelterBoost Zero-Cost
 
 Client-side adoption triage for small rescues, built for the Kaggle
-*PetFinder.my — AI Fur Good* benchmark. Two int8 ONNX students score an unseen
-listing **inside the browser**: an adoption-speed student that maps to
-`P(wait > 30 days)`, and a Pawpularity `[1, 100]` photo-attention student. No
-server inference, no API keys, no scraped listings.
+*PetFinder.my — AI Fur Good* benchmark. An int8 ONNX adoption-speed student maps
+an unseen listing to `P(wait > 30 days)` **inside the browser**, alongside a
+`[1, 100]` photo score. No server inference, no API keys, no scraped listings.
 
 ```
 src/shelterboost_pipeline.py   zero-leakage training + distillation + ONNX export
@@ -37,9 +36,17 @@ nested number is the honest one; the full-OOF number is the optimistic one.
 
 **int8 students.** `Pipeline(StandardScaler, MLPRegressor)` students are exported
 with `skl2onnx` (opset 17) and quantised with `quantize_dynamic(..., QInt8,
-per_channel=True, reduce_range=True)`. Both files pass `onnx.checker`, stay
-around 11 KB combined, and clear fp32 parity (`max_abs_diff < 0.05` or
-`Spearman >= 0.99`).
+per_channel=True, reduce_range=True)`. Both files are checked with `onnx.checker`;
+the shipped adoption student stays around 7 KB and clears fp32 parity
+(`max_abs_diff < 0.05` or `Spearman >= 0.99`).
+
+**Gated vision student.** The Pawpularity head ships only when its int8 file
+clears that parity check *and* its CV `Spearman >= 0.25`. Until then the pipeline
+sets `pawpularity_onnx_enabled: false`, writes no
+`models/shelterboost_pawpularity_int8.onnx`, and `verify.sh` refuses to copy one
+into `web/models/`. The Photo Diagnostic then reports the browser-side
+composition heuristic, labelled as such, plus counterfactual lift tips and the
+64-bit DCT pHash duplicate guard.
 
 ## Run it
 
@@ -47,9 +54,9 @@ around 11 KB combined, and clear fp32 parity (`max_abs_diff < 0.05` or
 python3 -m http.server -d web 8000     # then open http://localhost:8000
 ```
 
-The app reads `web/models/shelterboost_meta.json` and the two `int8` ONNX files,
-which `verify.sh` copies out of the generated `models/` directory. If the
-onnxruntime-web CDN is unreachable the header badge switches to
+The app reads `web/models/shelterboost_meta.json` and the ONNX files that
+metadata enables, which `verify.sh` copies out of the generated `models/`
+directory. If the onnxruntime-web CDN is unreachable the header badge switches to
 `Offline Fallback` and predictions use the ridge/logistic coefficients stored in
 the metadata, so the app still works offline.
 
@@ -71,9 +78,12 @@ bash verify.sh
 ```
 
 Steps: static hygiene (no secrets, no `petfinder.my` scraping), code-only sync to
-the training host, pipeline self-test + int8 export, pytest, pull-back of the
-`< 15 MB` models, `node --check`, and `node --test`. An exit code of `0` means
-every claim in this README was executed.
+the dedicated `petfinder-ai-fur-good` training host (never the datasets), pipeline
+self-test + int8 export, pytest, pull-back of the `< 15 MB` models, a `web/models`
+inventory check against the `pawpularity_onnx_enabled` gate, `node --check`, and
+`node --test`. `artifacts/real_baseline_metrics.json` is never overwritten: its
+hash is asserted after the pull. An exit code of `0` means every claim in this
+README was executed.
 
 ## Cost model
 

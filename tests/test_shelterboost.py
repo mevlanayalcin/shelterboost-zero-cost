@@ -591,8 +591,40 @@ def test_student_predictions_track_the_teacher_target(tmp_path):
     assert correlation > 0.2, correlation
 
 
+@pytest.mark.parametrize(
+    "parity, cv_spearman, expected",
+    [
+        ({"parity_ok": True, "max_abs_diff": 0.01, "spearman": 0.999}, 0.42, True),
+        ({"parity_ok": True}, sb.PAW_ONNX_MIN_SPEARMAN, True),
+        ({"parity_ok": True}, 0.2499, False),
+        ({"parity_ok": True}, 0.0297, False),
+        ({"parity_ok": False, "max_abs_diff": 0.22, "spearman": 0.98}, 0.90, False),
+        ({"parity_ok": False}, 0.03, False),
+        (None, 0.90, False),
+        ({"parity_ok": True}, float("nan"), False),
+    ],
+)
+def test_pawpularity_onnx_gate_requires_parity_and_a_spearman_floor(parity, cv_spearman, expected):
+    gate = sb.pawpularity_onnx_gate(parity, cv_spearman)
+    assert gate["min_cv_spearman"] == sb.PAW_ONNX_MIN_SPEARMAN == 0.25
+    assert gate["enabled"] is expected
+    assert gate["parity_ok"] is bool(parity is not None and parity.get("parity_ok") is True)
+    assert gate["reason"]
+    if expected:
+        assert "shipping floor" in gate["reason"]
+    else:
+        assert "parity" in gate["reason"] or "Spearman" in gate["reason"]
+
+
+def test_pawpularity_onnx_gate_reports_both_failed_conditions():
+    gate = sb.pawpularity_onnx_gate({"parity_ok": False, "max_abs_diff": 0.22}, 0.0297)
+    assert gate["enabled"] is False
+    assert "int8 parity not cleared" in gate["reason"]
+    assert "0.0297 < 0.25" in gate["reason"]
+
+
 @pytest.mark.skipif(not (MODELS / "shelterboost_meta.json").is_file(), reason="models not generated yet")
-def test_generated_models_contract_and_parity():
+def test_generated_models_contract_and_gated_parity():
     import onnx
     import onnxruntime as ort
 
@@ -607,18 +639,23 @@ def test_generated_models_contract_and_parity():
     assert meta["cost_model"]["per_100k_users"]["cdnMonthlyUsd"] < 0.5
     assert meta["security"] == {"hardcoded_api_keys": 0, "scraping_calls": 0, "network_calls": 0}
     assert meta["adoption_student"]["parity"]["parity_ok"] is True
-    assert meta["pawpularity_student"]["parity"]["parity_ok"] is True
     assert meta["isolation_audit"]["folds"]["group_leak_folds"] == 0
     assert meta["isolation_audit"]["folds"]["phash_leak_folds"] == 0
 
+    gate = meta["pawpularity_gate"]
+    assert gate["min_cv_spearman"] == sb.PAW_ONNX_MIN_SPEARMAN == 0.25
+    assert gate["enabled"] is meta["pawpularity_onnx_enabled"]
+    assert gate["enabled"] is bool(gate["parity_ok"] and gate["cv_spearman"] >= sb.PAW_ONNX_MIN_SPEARMAN)
+    assert isinstance(gate["reason"], str) and gate["reason"]
+    student = meta["pawpularity_student"]
+    assert set(student["parity"]) >= {"max_abs_diff", "spearman", "parity_ok", "n_samples"}
+    assert student["features"] == list(sb.PAW_FEATURE_COLS)
+
     adoption = MODELS / "shelterboost_adoption_int8.onnx"
-    pawpularity = MODELS / "shelterboost_pawpularity_int8.onnx"
-    for path in (adoption, pawpularity):
-        assert path.is_file()
-        onnx.checker.check_model(str(path))
-    combined = adoption.stat().st_size + pawpularity.stat().st_size
-    assert combined < ONNX_SIZE_CEILING
-    assert combined < 1024 * 1024, "int8 students should stay well under 1 MB"
+    assert adoption.is_file()
+    onnx.checker.check_model(str(adoption))
+    assert adoption.stat().st_size < ONNX_SIZE_CEILING
+    assert meta["adoption_student"]["onnx"] == adoption.name
 
     adoption_parity = sb.verify_onnx_parity(
         ARTIFACTS / "adoption_student_fp32.onnx",
@@ -628,10 +665,21 @@ def test_generated_models_contract_and_parity():
     )
     assert adoption_parity["parity_ok"] is True, adoption_parity
 
-    session = ort.InferenceSession(str(pawpularity), providers=["CPUExecutionProvider"])
-    input_name = session.get_inputs()[0].name
-    output = session.run(None, {input_name: np.zeros((2, len(sb.PAW_FEATURE_COLS)), dtype=np.float32)})
-    assert output[0].shape[0] == 2
+    pawpularity = MODELS / "shelterboost_pawpularity_int8.onnx"
+    if gate["enabled"]:
+        assert pawpularity.is_file()
+        assert student["enabled"] is True
+        assert student["onnx"] == pawpularity.name
+        assert (adoption.stat().st_size + pawpularity.stat().st_size) < ONNX_SIZE_CEILING
+        onnx.checker.check_model(str(pawpularity))
+        session = ort.InferenceSession(str(pawpularity), providers=["CPUExecutionProvider"])
+        input_name = session.get_inputs()[0].name
+        output = session.run(None, {input_name: np.zeros((2, len(sb.PAW_FEATURE_COLS)), dtype=np.float32)})
+        assert output[0].shape[0] == 2
+    else:
+        assert not pawpularity.is_file(), "a gated vision student must never be written into models/"
+        assert student["enabled"] is False
+        assert student["onnx"] is None
 
 
 @pytest.mark.skipif(not (ARTIFACTS / "baseline_metrics.json").is_file(), reason="artifacts not generated yet")
@@ -643,6 +691,16 @@ def test_baseline_artifacts_record_zero_leaks():
     assert len(baseline["results"]) == 2
     assert baseline["text_leak_report"]["flagged_rows"] > 0
     assert baseline["student"]["adoption"]["parity"]["parity_ok"] is True
+
+    paw_student = baseline["student"]["pawpularity"]
+    if paw_student is not None:
+        assert paw_student["export"]["int8_bytes"] > 0
+        assert paw_student["enabled"] is paw_student["gate"]["enabled"]
+        assert paw_student["enabled"] is bool(
+            paw_student["gate"]["parity_ok"] and paw_student["gate"]["cv_spearman"] >= sb.PAW_ONNX_MIN_SPEARMAN
+        )
+        shipped = (MODELS / "shelterboost_pawpularity_int8.onnx").is_file()
+        assert shipped is paw_student["enabled"]
 
     for name in ("oof_intake.npy", "oof_full.npy", "oof_y.npy"):
         array = np.load(ARTIFACTS / name)
@@ -662,6 +720,39 @@ def test_web_core_mirrors_the_python_feature_schema():
         assert f'"{name}"' in source
     for term in sb.LEAK_BLOCKLIST:
         assert f'"{term}"' in source
+
+
+def test_web_models_ships_only_the_metadata_approved_students():
+    web_models = WEB / "models"
+    meta = json.loads((web_models / "shelterboost_meta.json").read_text(encoding="utf-8"))
+    present = {path.name for path in web_models.iterdir() if path.is_file()}
+
+    assert "shelterboost_meta.json" in present
+    assert "shelterboost_adoption_int8.onnx" in present
+    assert (web_models / "shelterboost_adoption_int8.onnx").stat().st_size > 0
+    assert meta["adoption_student"]["parity"]["parity_ok"] is True
+    assert meta["adoption_student"]["onnx"] == "shelterboost_adoption_int8.onnx"
+
+    enabled = meta["pawpularity_onnx_enabled"]
+    assert enabled is meta["pawpularity_gate"]["enabled"]
+    assert enabled is bool(
+        meta["pawpularity_gate"]["parity_ok"]
+        and meta["pawpularity_gate"]["cv_spearman"] >= sb.PAW_ONNX_MIN_SPEARMAN
+    )
+    if enabled:
+        assert "shelterboost_pawpularity_int8.onnx" in present
+        assert meta["pawpularity_student"]["onnx"] == "shelterboost_pawpularity_int8.onnx"
+        assert meta["pawpularity_student"]["parity"]["parity_ok"] is True
+        assert present == {
+            "shelterboost_adoption_int8.onnx",
+            "shelterboost_meta.json",
+            "shelterboost_pawpularity_int8.onnx",
+        }, present
+    else:
+        assert "shelterboost_pawpularity_int8.onnx" not in present
+        assert meta["pawpularity_student"]["onnx"] is None
+        assert meta["pawpularity_student"]["enabled"] is False
+        assert present == {"shelterboost_adoption_int8.onnx", "shelterboost_meta.json"}, present
 
 
 def test_web_app_exposes_the_required_surface():

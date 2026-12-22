@@ -5,13 +5,14 @@
  */
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import test from "node:test";
 
 import {
   AntiAbuseLedger,
+  COMPOSITION_HEURISTIC_LABEL,
   COUNTERFACTUAL_RULES,
   DERIVED_COLUMNS,
   DESC_STAT_COLUMNS,
@@ -34,6 +35,7 @@ import {
   gray64FromRgba,
   hammingDistanceHex,
   isDuplicatePhash,
+  resolvePawpularitySource,
   scrubDescription,
   summariseAdoptionPrediction,
 } from "../web/js/shelterboost-core.js";
@@ -727,4 +729,90 @@ test("app.js wires the ONNX runtime with an offline fallback and no inline HTML"
   assert.doesNotMatch(source, /petfinder\.my/i);
   assert.doesNotMatch(source, /(KGAT_|AIza|sk-[A-Za-z0-9]{20,}|ghp_)/);
   assert.match(readText("index.html"), /onnxruntime-web@1\.20\.1/);
+});
+
+/* -------------------------------------------------------------------------- */
+/* gated vision student                                                       */
+/* -------------------------------------------------------------------------- */
+
+test("resolvePawpularitySource needs the metadata flag and a live session", () => {
+  const enabledMeta = {
+    pawpularity_onnx_enabled: true,
+    pawpularity_student: { onnx: "shelterboost_pawpularity_int8.onnx" },
+  };
+  assert.equal(resolvePawpularitySource(enabledMeta, { onnxAvailable: true }), "vision-onnx");
+  assert.equal(resolvePawpularitySource(enabledMeta, { onnxAvailable: false }), "composition-heuristic");
+  assert.equal(resolvePawpularitySource(enabledMeta), "composition-heuristic");
+
+  assert.equal(
+    resolvePawpularitySource(
+      { pawpularity_onnx_enabled: false, pawpularity_student: { onnx: "shelterboost_pawpularity_int8.onnx" } },
+      { onnxAvailable: true },
+    ),
+    "composition-heuristic",
+  );
+  assert.equal(
+    resolvePawpularitySource({ pawpularity_onnx_enabled: true, pawpularity_student: null }, { onnxAvailable: true }),
+    "composition-heuristic",
+  );
+  assert.equal(
+    resolvePawpularitySource(
+      { pawpularity_onnx_enabled: true, pawpularity_student: { onnx: null } },
+      { onnxAvailable: true },
+    ),
+    "composition-heuristic",
+  );
+  assert.equal(resolvePawpularitySource({}, { onnxAvailable: true }), "composition-heuristic");
+  assert.equal(resolvePawpularitySource(undefined, { onnxAvailable: true }), "composition-heuristic");
+  assert.equal(resolvePawpularitySource(null), "composition-heuristic");
+});
+
+test("the composition heuristic label names the Jan 10 vision gate", () => {
+  assert.equal(COMPOSITION_HEURISTIC_LABEL, "Composition Heuristic (Vision ONNX gated for Jan 10 sprint)");
+});
+
+test("shipped metadata and web/models agree on the vision gate", () => {
+  const meta = JSON.parse(readText("models/shelterboost_meta.json"));
+  const files = readdirSync(path.join(WEB, "models")).filter((name) => !name.startsWith("."));
+  const enabled = meta.pawpularity_onnx_enabled === true;
+
+  assert.equal(meta.adoption_student.onnx, "shelterboost_adoption_int8.onnx");
+  assert.equal(meta.adoption_student.parity.parity_ok, true);
+  assert.equal(meta.pawpularity_gate.enabled, enabled);
+  assert.equal(meta.pawpularity_gate.min_cv_spearman, 0.25);
+  assert.equal(
+    enabled,
+    meta.pawpularity_gate.parity_ok === true && meta.pawpularity_gate.cv_spearman >= 0.25,
+    "the shipped flag must be the gate verdict",
+  );
+  assert.ok(files.includes("shelterboost_adoption_int8.onnx"));
+  assert.ok(files.includes("shelterboost_meta.json"));
+
+  const pawFile = path.join(WEB, "models", "shelterboost_pawpularity_int8.onnx");
+  if (enabled) {
+    assert.ok(existsSync(pawFile));
+    assert.equal(meta.pawpularity_student.onnx, "shelterboost_pawpularity_int8.onnx");
+    assert.equal(meta.pawpularity_student.parity.parity_ok, true);
+  } else {
+    assert.equal(existsSync(pawFile), false, "a gated vision student must not ship in web/models");
+    assert.equal(meta.pawpularity_student.onnx, null);
+    assert.deepEqual(files.sort(), ["shelterboost_adoption_int8.onnx", "shelterboost_meta.json"]);
+  }
+  assert.equal(
+    resolvePawpularitySource(meta, { onnxAvailable: true }),
+    enabled ? "vision-onnx" : "composition-heuristic",
+  );
+});
+
+test("app.js creates the vision session only behind the gate", () => {
+  const source = readText("js/app.js");
+  const gateIndex = source.indexOf(
+    'if (resolvePawpularitySource(state.meta, { onnxAvailable: true }) === "vision-onnx") {',
+  );
+  const sessionIndex = source.indexOf("ort.InferenceSession.create(pawPath");
+  assert.ok(gateIndex > 0, "app.js must gate the vision session on resolvePawpularitySource");
+  assert.ok(sessionIndex > gateIndex, "the vision session must be created inside the gated branch");
+  assert.equal(source.split("InferenceSession.create(pawPath").length - 1, 1, "exactly one guarded paw session");
+  assert.match(source, /COMPOSITION_HEURISTIC_LABEL/);
+  assert.match(source, /resolvePawpularitySource/);
 });
