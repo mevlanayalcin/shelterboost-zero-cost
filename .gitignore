@@ -1,0 +1,9 @@
+# Never commit datasets or large caches
+data/
+*.zip
+artifacts/*.npy
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+node_modules/
