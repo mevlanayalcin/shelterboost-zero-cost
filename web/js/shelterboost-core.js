@@ -954,6 +954,11 @@ export function extractFeaturesFromListing(listing, meta = {}) {
   const health = numeric(item.Health, medians.Health ?? 0);
   const maturity = numeric(item.MaturitySize, medians.MaturitySize ?? 0);
 
+  const rawState = numeric(item.State, medians.State ?? 41326);
+  const medianState = numeric(medians.State, 41326);
+  const stateValue =
+    medianState >= 40000 && rawState > 0 && rawState < 40000 ? medianState : rawState;
+
   const base = {
     Type: numeric(item.Type, medians.Type ?? 0),
     Age: age,
@@ -969,7 +974,7 @@ export function extractFeaturesFromListing(listing, meta = {}) {
     Dewormed: dewormed,
     Sterilized: sterilized,
     Health: health,
-    State: numeric(item.State, medians.State ?? 0),
+    State: stateValue,
     age_log: Math.log1p(age),
     is_mixed_breed: breed2 > 0 ? 1 : 0,
     medical_score:

@@ -598,8 +598,11 @@ function validateDiagnosticForm() {
     document.getElementById("f-breed1")?.removeAttribute("aria-invalid");
   }
   const stateCode = formNumber("f-state", NaN);
-  if (!Number.isFinite(stateCode) || stateCode < 1 || stateCode > 15) {
-    problems.push("State code must be between 1 and 15.");
+  const validState =
+    Number.isFinite(stateCode) &&
+    ((stateCode >= 41324 && stateCode <= 41415) || (stateCode >= 1 && stateCode <= 15));
+  if (!validState) {
+    problems.push("Select a valid Malaysian state.");
     document.getElementById("f-state")?.setAttribute("aria-invalid", "true");
   } else {
     document.getElementById("f-state")?.removeAttribute("aria-invalid");

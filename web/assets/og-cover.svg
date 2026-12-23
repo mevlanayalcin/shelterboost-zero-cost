@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="ShelterBoost Zero-Cost cover">
+  <rect width="1200" height="630" fill="#13201b"/>
+  <rect x="48" y="48" width="1104" height="534" rx="20" fill="#1b2d26" stroke="#3b6353" stroke-width="2"/>
+  <text x="96" y="160" fill="#8fd6b5" font-family="system-ui, -apple-system, sans-serif" font-size="26" font-weight="700" letter-spacing="3">SHELTERBOOST ZERO-COST</text>
+  <text x="96" y="255" fill="#f4f8f5" font-family="system-ui, -apple-system, sans-serif" font-size="56" font-weight="800">Sponsor the pets who</text>
+  <text x="96" y="325" fill="#f4f8f5" font-family="system-ui, -apple-system, sans-serif" font-size="56" font-weight="800">wait longest.</text>
+  <text x="96" y="405" fill="#c7d8d0" font-family="system-ui, -apple-system, sans-serif" font-size="26">Client-side int8 ONNX triage (6.7 KB) · $0.00 GPU server inference · MIT</text>
+  <rect x="96" y="465" width="320" height="54" rx="10" fill="#2d7a5c"/>
+  <text x="122" y="500" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="700">WASM ONNX · No API Keys</text>
+</svg>

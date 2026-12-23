@@ -8,6 +8,13 @@
       name="description"
       content="ShelterBoost Zero-Cost ranks shelter pets by predicted time-to-adoption entirely in the browser with int8 ONNX. No servers, no API keys, no scraped listings."
     />
+    <meta property="og:title" content="ShelterBoost Zero-Cost — sponsor the pets who wait longest" />
+    <meta
+      property="og:description"
+      content="Browser-native int8 ONNX triage for small animal rescues: zero server inference cost, zero API keys, and anti-abuse sponsor allocation."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="assets/og-cover.svg" />
     <link rel="stylesheet" href="styles.css" />
     <script
       defer
@@ -301,17 +308,24 @@
                 </select>
               </div>
               <div class="field">
-                <label for="f-state">State code</label>
-                <input
-                  type="number"
-                  id="f-state"
-                  name="State"
-                  value="7"
-                  min="1"
-                  max="15"
-                  step="1"
-                  inputmode="numeric"
-                />
+                <label for="f-state">State (Malaysia)</label>
+                <select id="f-state" name="State">
+                  <option value="41326" selected>Selangor (41326)</option>
+                  <option value="41401">Kuala Lumpur (41401)</option>
+                  <option value="41327">Pulau Pinang (41327)</option>
+                  <option value="41330">Perak (41330)</option>
+                  <option value="41336">Johor (41336)</option>
+                  <option value="41332">Negeri Sembilan (41332)</option>
+                  <option value="41324">Melaka (41324)</option>
+                  <option value="41325">Kedah (41325)</option>
+                  <option value="41335">Pahang (41335)</option>
+                  <option value="41345">Sabah (41345)</option>
+                  <option value="41342">Sarawak (41342)</option>
+                  <option value="41367">Kelantan (41367)</option>
+                  <option value="41361">Terengganu (41361)</option>
+                  <option value="41380">Perlis (41380)</option>
+                  <option value="41415">Labuan (41415)</option>
+                </select>
               </div>
               <div class="field">
                 <label for="f-color1">Primary colour code</label>
@@ -496,6 +510,32 @@
           </div>
         </form>
         <dl class="summary-grid" id="cost-summary" aria-live="polite"></dl>
+
+        <h3>Limitations &amp; non-causal scope</h3>
+        <ul class="attestations">
+          <li>
+            <strong>Predictive association, not causal donation lift:</strong> the adoption student
+            estimates historical wait-time risk from PetFinder.my intake profiles (2019 dataset); it
+            does not prove that displaying a score causes a specific percentage increase in donor
+            conversion or funds raised.
+          </li>
+          <li>
+            <strong>Simulated fundraising math:</strong> pledge checkout, donor conversion rates, and
+            average gift sizes are transparent scenario assumptions (editable above), not observed
+            payment telemetry.
+          </li>
+          <li>
+            <strong>Client-side abuse demo:</strong> the sliding-window limiter, velocity burst
+            detector, and pHash guard run locally for zero-cost demonstration; production payouts
+            require server-side enforcement and payment-processor webhooks.
+          </li>
+          <li>
+            <strong>Gated vision score:</strong> the standalone Pawpularity int8 ONNX is held back
+            while its tabular-only CV Spearman stays below 0.25; photo tips currently use browser
+            canvas composition heuristics and represent score-sensitivity hints, not guaranteed
+            adoption acceleration.
+          </li>
+        </ul>
 
         <h3>Attestations</h3>
         <ul class="attestations">
