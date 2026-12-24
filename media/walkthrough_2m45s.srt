@@ -1,0 +1,27 @@
+1
+00:00:00,000 --> 00:00:05,000
+ShelterBoost runs entirely in the browser — this is the live tool.
+
+2
+00:00:05,000 --> 00:00:20,000
+14,993 adoption profiles and 5,595 rescuers — ShelterBoost scores a listing from 29 intake fields in the browser, with zero servers.
+
+3
+00:00:20,000 --> 00:00:50,000
+29 deployable intake features, browser Canvas photo metrics, a 64-bit DCT pHash duplicate guard (Hamming <= 8), and sensitivity tips.
+
+4
+00:00:50,000 --> 00:01:20,000
+Calibrated P(wait > 30d) from a 6,718-byte int8 ONNX model in WASM — ROC-AUC 0.7412, Top-20% lift 2.01x, strict nested QWK 0.3761, 25% per-pet sponsor cap, labeled SIMULATION pledge.
+
+5
+00:01:20,000 --> 00:01:55,000
+Sliding-window rate limiter, velocity burst detector, pHash duplicate rejection, daily and pool caps — client-side checks are demo logic; production payouts require server-side enforcement.
+
+6
+00:01:55,000 --> 00:02:25,000
+$0.00/1K server inference and free-tier static hosting ($0.45/mo at 100K users). Pawpularity ONNX is gated off at CV Spearman 0.0297 because we do not ship noise.
+
+7
+00:02:25,000 --> 00:02:45,000
+The model measures historical association, not causal donation lift; proving lift requires a randomized trial. MIT code, CC BY 4.0 docs, 100% synthetic demo listings.
