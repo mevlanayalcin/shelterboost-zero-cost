@@ -1,5 +1,5 @@
 {
-  "id": "mevlanayaln/shelterboost-zero-cost-validation-onnx",
+  "id": "mevlanayaln/shelterboost-zero-cost-grouped-cv-int8-onnx",
   "title": "ShelterBoost Zero-Cost: Grouped CV & int8 ONNX",
   "code_file": "shelterboost_validation_and_onnx.ipynb",
   "language": "python",
