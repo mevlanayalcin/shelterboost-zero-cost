@@ -29,7 +29,19 @@ Model: a 4-family teacher ensemble (`LightGBM`, `XGBoost`, `CatBoost`, `Ridge`) 
 | Top-20% long-stay targeting lift (base 28.0%) | 1.00× (`28.0%`) | **2.01×** (`56.4%`, CI `[1.96×, 2.07×]`) | 2.06× (`57.5%`, CI `[2.00×, 2.11×]`) |
 | Brier (Platt) | — | 0.1713 | 0.1683 |
 
-A majority-class or random ranker scores QWK `0.0000` and a top-20% long-stay (`AdoptionSpeed == 4`) rate of `28.0%` (`1.00x` lift). The deployable `intake_only` model reaches strict nested QWK `0.3761` and a top-20% long-stay rate of `56.4%` (`2.01x` lift, 95% bootstrap CI `[1.96x, 2.07x]`; ROC-AUC `0.7412`, bootstrap `0.7409` CI `[0.7320, 0.7496]`). The gap between OOF-optimized and nested QWK (~0.006) is the honest cost of threshold tuning; nested is the number we report.
+A majority-class or random ranker scores QWK `0.0000` and a top-20% long-stay (`AdoptionSpeed == 4`) rate of `28.0%` (`1.00x` lift). The deployable `intake_only` model reaches strict nested QWK `0.3761` (`0.3737` in the pinned Kaggle CPU reproduction) and a pooled top-20% long-stay rate of `56.4%` (`2.01x` lift; `56.6%` / `2.02x` on Kaggle CPU, 95% bootstrap CI `[1.96x, 2.08x]`; ROC-AUC `0.7434` CI `[0.7347, 0.7521]`). The gap between OOF-optimized and nested QWK (~0.006) is the honest cost of threshold tuning; nested is the number we report.
+
+### Within-Shelter Fixed-Budget `top-K` Triage (Paired Cluster Bootstrap)
+
+Pooled metrics mix easy and hard shelters. To test how triage behaves inside an individual shelter with a fixed promotion budget, we evaluated strictly held-out OOF `intake_only` rankings across all **507 held-out `RescuerID`s** with `>= 5` listings (`7,924 / 14,993` profiles) using a **2,000-resample paired shelter-cluster bootstrap** (resampling shelters, not rows):
+
+| Fixed per-shelter budget | Slots (`507` shelters) | ShelterBoost `intake_only` | Random order | Paired gain vs random (95% CI) | Oldest-first (`Age`) | Paired gain vs oldest (95% CI) |
+|---|---|---|---|---|---|---|
+| Top 20% / shelter | 1,569 | **33.72%** | 19.54% | **+14.18 pp** (`[+11.07, +17.20]`, **1.73×**) | 27.34% | **+6.37 pp** (`[+3.15, +9.98]`) |
+| Top 2 slots / shelter | 1,014 | **33.23%** | 22.66% | **+10.57 pp** (`[+8.38, +12.60]`, **1.47×**) | 28.70% | **+4.54 pp** (`[+2.27, +6.90]`) |
+| Top 3 slots / shelter | 1,521 | **31.23%** | 22.66% | **+8.57 pp** (`[+6.84, +10.39]`, **1.38×**) | 28.60% | **+2.63 pp** (`[+0.85, +4.40]`) |
+
+This benchmark is strictly observational: it confirms that fixed promotion slots land on historically long-stay pets more often than random or oldest-first order, without claiming causal donation lift. To measure live field behavior honestly, we pre-registered a 14-day, `1:1` within-shelter randomized pilot protocol (`writeup/SHELTER_PILOT_PROTOCOL.md`, async outreach to 1 shelter, Feb 10 onboarding cutoff, null/negative results published verbatim).
 
 The student model is a distilled `int8` ONNX file: `models/shelterboost_adoption_int8.onnx`, **6,718 bytes**, signature `float32[None, 29] -> float32[unk__0, 1]`, opset `ai.onnx 16 + ai.onnx.ml 1`. Teacher OOF agreement: MAE 0.0930, Spearman 0.9547. Int8 vs fp32 parity: `max_abs_diff=0.0307`, Spearman 0.9992, `parity_ok=true`. It runs live in Chrome via `onnxruntime-web@1.20.1` WebAssembly, producing a calibrated 12-pet spread of `9.2%–80.2%` with 0 console errors.
 

@@ -78,6 +78,11 @@ video, and the writeup. A shipped, honest 0.41 is worth more than an unshipped 0
   `parity_ok: true`.
 - `web/models/shelterboost_meta.json` — `pawpularity_onnx_enabled: false`, gate reason
   `int8 parity not cleared; CV Spearman 0.0297 < 0.25`.
-- Photo Diagnostic — 64-bit DCT pHash duplicate guard, counterfactual lift tips, and a
-  browser-side composition score labelled `Composition Heuristic (Vision ONNX gated for
-  Jan 10 sprint)`.
+## 6. Mid-Jan Pre-Focus Additions (5-Council Note, 2026-12-26)
+
+- **Done (Kaggle Notebook v4, free Kaggle CPU):** Per-shelter (`RescuerID`-separated) fixed-budget `top-K` prioritization + 2,000-resample paired cluster-bootstrap 95% CI across `507` held-out shelters (`>= 5` listings, `7,924 / 14,993` rows):
+  - `top_20pct_per_shelter` (`1,569` slots): `33.72%` vs Random `19.54%` (`+14.18 pp`, 95% CI `[+11.07, +17.20]`, lift `1.726x`) and vs Oldest-first `27.34%` (`+6.37 pp`, CI `[+3.15, +9.98]`).
+  - `top_2_slots_per_shelter` (`1,014` slots): `33.23%` vs Random `22.66%` (`+10.57 pp`, CI `[+8.38, +12.60]`, lift `1.467x`) and vs Oldest-first `28.70%` (`+4.54 pp`, CI `[+2.27, +6.90]`).
+  - `top_3_slots_per_shelter` (`1,521` slots): `31.23%` vs Random `22.66%` (`+8.57 pp`, CI `[+6.84, +10.39]`, lift `1.378x`) and vs Oldest-first `28.60%` (`+2.63 pp`, CI `[+0.85, +4.40]`).
+- **Pre-registered 1-Shelter Pilot (`writeup/SHELTER_PILOT_PROTOCOL.md`):** Mid-Jan async email outreach to 1 real rescue/shelter (`N >= 20` active listings, 14-day `1:1` within-shelter stratified randomization, Feb 10 onboarding cutoff, verbatim reporting including null/negative outcomes).
+- **Mode:** Stay low-quota `autopilot` until `2027-02-01` auto-focus; final submission strictly via `~/.local/bin/compete-submit`.
