@@ -21,3 +21,17 @@ All 14 demo pet portraits under `web/assets/demo/` (`SB-0001.webp` through `SB-0
 | `SB-0012` | Pickle | `assets/demo/SB-0012.webp` | 23.1 KB | 512×512 WebP |
 | `sample_personal_pet` | Sunny (Sample Owner Pet) | `assets/demo/sample_personal_pet.webp` | 26.1 KB | 512×512 WebP |
 | `sample_dim_intake` | Dim Kennel Intake Sample | `assets/demo/sample_dim_intake.webp` | 38.8 KB | 512×512 WebP |
+
+## Upstream Pretrained Models, Runtime & Dataset Attribution
+
+Upstream pretrained weights and third-party runtimes retain their respective licenses and are not relicensed under MIT (per Kaggle Competition Rules B.5(a)):
+
+| Component | Upstream Source | License | Role in ShelterBoost |
+|---|---|---|---|
+| `google/siglip-so400m-patch14-384` | Google (`huggingface.co/google/siglip-so400m-patch14-384`) | **Apache-2.0** | Frozen offline teacher vision embeddings (not shipped to browser) |
+| `facebook/dinov2-large` | Meta AI (`huggingface.co/facebook/dinov2-large`) | **Apache-2.0** | Frozen offline teacher vision embeddings (not shipped to browser) |
+| `MobileNetV3-Small` | PyTorch / TorchVision (`torchvision.models.mobilenet_v3_small`) | **BSD-3-Clause** | Distilled browser vision student backbone (`shelterboost_pawpularity_int8.onnx`, `3.89 MB`) |
+| `onnxruntime-web@1.20.1` | Microsoft (`github.com/microsoft/onnxruntime`) | **MIT** | Client-side WebAssembly ONNX execution engine |
+| `petfinder-adoption-prediction` & `petfinder-pawpularity-score` | PetFinder.my / Kaggle starter datasets | Competition Data (non-commercial / competition use; **0 bytes redistributed**) | Offline training & leakage-controlled grouped 5-fold CV only |
+| ShelterBoost code & web app | `github.com/mevlanayalcin/shelterboost-zero-cost` | **MIT** | Original application, pipeline, tests, and Canvas studio |
+| ShelterBoost documentation & writeup | `README.md`, `writeup/*`, `SPEC_V2.md` | **CC BY 4.0** | Technical report, pilot protocol, and walkthrough script |
