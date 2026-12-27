@@ -8,7 +8,7 @@
 
 Behind the card is the deployed stack, tested at zero server cost:
 
-- **Shipped browser fusion (`3.90 MB`, Tabular int8 + MobileNetV3-Small Vision int8):** within-shelter Top-20% precision **`33.65%`** across **507 held-out shelters** — **`+6.50 pp` (`1.24×`)** over oldest-animal-first and **`+14.12 pp` (`1.72×`)** over random order. On shelters with 20+ listings, `Speed == 4` AUC is **`0.7711`** (Brier `0.1330`).
+- **Shipped browser fusion (`3.90 MB`, Tabular int8 + MobileNetV3-Small Vision int8):** within-shelter Top-20% precision **`33.65%`** across **507 held-out shelters** — **`+6.50 pp` (`1.24×`)** over oldest-animal-first and **`+14.12 pp` (`1.72×`, unrounded `33.652% − 19.535%`)** over random order. On shelters with 20+ listings, `Speed == 4` AUC is **`0.7711`** (Brier `0.1330`).
 - **Offline multimodal teacher** (Ironwood TPU v7x: SigLIP-SO400M-384 + DINOv2-Large + SVD64): strict nested **QWK `0.4368`**, `Speed == 4` **AUC `0.7756`**, within-shelter Top-20% **`37.03%`**.
 - **Reproducible local-first product:** four accessible tabs — Lend Your Spotlight, Shelter Studio & Photo Coach, Verification & Bank Reconciliation, Science/Costs/Pilot — running ONNX Runtime Web WASM, service-worker caching, and zero API keys.
 
