@@ -674,7 +674,12 @@ def test_generated_models_contract_and_gated_parity():
         onnx.checker.check_model(str(pawpularity))
         session = ort.InferenceSession(str(pawpularity), providers=["CPUExecutionProvider"])
         input_name = session.get_inputs()[0].name
-        output = session.run(None, {input_name: np.zeros((2, len(sb.PAW_FEATURE_COLS)), dtype=np.float32)})
+        expected_shape = student.get("input_shape")
+        if expected_shape and len(expected_shape) == 4:
+            dummy_shape = (2, int(expected_shape[1]), int(expected_shape[2]), int(expected_shape[3]))
+        else:
+            dummy_shape = (2, len(sb.PAW_FEATURE_COLS))
+        output = session.run(None, {input_name: np.zeros(dummy_shape, dtype=np.float32)})
         assert output[0].shape[0] == 2
     else:
         assert not pawpularity.is_file(), "a gated vision student must never be written into models/"

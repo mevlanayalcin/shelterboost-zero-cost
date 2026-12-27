@@ -1,0 +1,145 @@
+{
+  "schema": "shelterboost.assets/1",
+  "assets": [
+    {
+      "id": "SB-0001",
+      "label": "Biscuit",
+      "file": "assets/demo/SB-0001.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 28100,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "SB-0002",
+      "label": "Mochi",
+      "file": "assets/demo/SB-0002.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 29884,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "SB-0003",
+      "label": "Tofu",
+      "file": "assets/demo/SB-0003.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 33822,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "SB-0004",
+      "label": "Juniper",
+      "file": "assets/demo/SB-0004.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 34758,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "SB-0005",
+      "label": "Pebble",
+      "file": "assets/demo/SB-0005.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 30808,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "SB-0006",
+      "label": "Nori",
+      "file": "assets/demo/SB-0006.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 16290,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "SB-0007",
+      "label": "Waffles",
+      "file": "assets/demo/SB-0007.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 50576,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "SB-0008",
+      "label": "Saffron",
+      "file": "assets/demo/SB-0008.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 24230,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "SB-0009",
+      "label": "Cinder",
+      "file": "assets/demo/SB-0009.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 27132,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "SB-0010",
+      "label": "Basil",
+      "file": "assets/demo/SB-0010.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 55446,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "SB-0011",
+      "label": "Hazel",
+      "file": "assets/demo/SB-0011.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 22184,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "SB-0012",
+      "label": "Pickle",
+      "file": "assets/demo/SB-0012.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 23680,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "sample_personal_pet",
+      "label": "Sunny (Sample Owner Pet)",
+      "file": "assets/demo/sample_personal_pet.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 26684,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    },
+    {
+      "id": "sample_dim_intake",
+      "label": "Dim Kennel Intake Sample",
+      "file": "assets/demo/sample_dim_intake.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 39692,
+      "provenance": "Synthetic AI-generated fictional pet portrait created exclusively for ShelterBoost demo (zero Kaggle Competition Data)",
+      "license": "CC0-1.0 / Public Domain Dedication (project-generated synthetic media)"
+    }
+  ]
+}

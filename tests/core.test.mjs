@@ -40,6 +40,20 @@ import {
   blendTabularAndVisualRisk,
   scrubDescription,
   summariseAdoptionPrediction,
+  BREED_CATALOG,
+  COLOR_CATALOG,
+  STATE_CATALOG,
+  fuseCalibratedRisks,
+  allocateFairSpotlight,
+  formatRiskPlainLanguage,
+  parseShelterCsv,
+  exportSafeCsv,
+  reconcileBankStatementCsv,
+  encodeCardHash,
+  decodeCardHash,
+  buildMonthlyReminderIcs,
+  evaluateCoverCandidates,
+  computeBudgetEconomics,
 } from "../web/js/shelterboost-core.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -769,8 +783,8 @@ test("resolvePawpularitySource needs the metadata flag and a live session", () =
   assert.equal(resolvePawpularitySource(null), "composition-heuristic");
 });
 
-test("the composition heuristic label names the Jan 10 vision gate", () => {
-  assert.equal(COMPOSITION_HEURISTIC_LABEL, "Composition Heuristic (Vision ONNX gated for Jan 10 sprint)");
+test("the composition heuristic label names the offline fallback", () => {
+  assert.equal(COMPOSITION_HEURISTIC_LABEL, "Browser Composition Fallback (Offline Mode)");
 });
 
 test("shipped metadata and web/models agree on the vision gate", () => {
@@ -848,4 +862,611 @@ test("unlocked vision student ships under 15 MB with cleared parity and CV Spear
   assert.equal(meta.pawpularity_student.parity.parity_ok, true);
   assert.deepEqual(meta.pawpularity_student.input_shape, [1, 3, 224, 224]);
   assert.ok(meta.pawpularity_student.file_size_bytes < 15 * 1024 * 1024);
+});
+
+
+/* -------------------------------------------------------------------------- */
+/* v2 catalogs                                                                */
+/* -------------------------------------------------------------------------- */
+
+test("BREED_CATALOG covers common dogs and cats with the required codes", () => {
+  assert.ok(Array.isArray(BREED_CATALOG) && BREED_CATALOG.length >= 15);
+  const ids = new Set(BREED_CATALOG.map((entry) => entry.id));
+  for (const code of [307, 266, 265, 264, 262, 263]) {
+    assert.ok(ids.has(code), `missing breed code ${code}`);
+  }
+  assert.ok(BREED_CATALOG.some((entry) => entry.species === "Dog" && /Labrador/i.test(entry.name)));
+  assert.ok(BREED_CATALOG.some((entry) => entry.species === "Cat" && /Siamese/i.test(entry.name)));
+  for (const entry of BREED_CATALOG) {
+    assert.ok(entry.id > 0 && typeof entry.name === "string" && ["Dog", "Cat"].includes(entry.species));
+  }
+});
+
+test("COLOR_CATALOG exposes 1-7 with accessible swatch hexes", () => {
+  assert.equal(COLOR_CATALOG.length, 7);
+  assert.deepEqual(
+    COLOR_CATALOG.map((entry) => entry.id),
+    [1, 2, 3, 4, 5, 6, 7],
+  );
+  assert.deepEqual(
+    COLOR_CATALOG.map((entry) => entry.name),
+    ["Black", "Brown", "Golden", "Yellow", "Cream", "Gray", "White"],
+  );
+  for (const entry of COLOR_CATALOG) {
+    assert.match(entry.hex, /^#[0-9a-f]{6}$/i);
+  }
+});
+
+test("STATE_CATALOG lists all 15 Malaysian states from 41324 to 41415", () => {
+  assert.equal(STATE_CATALOG.length, 15);
+  const ids = STATE_CATALOG.map((entry) => entry.id).sort((a, b) => a - b);
+  assert.equal(ids[0], 41324);
+  assert.equal(ids[ids.length - 1], 41415);
+  assert.equal(new Set(ids).size, 15);
+  assert.ok(STATE_CATALOG.some((entry) => entry.id === 41326 && /Selangor/i.test(entry.name)));
+  for (const entry of STATE_CATALOG) {
+    assert.ok(entry.name.length > 0);
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/* fuseCalibratedRisks                                                        */
+/* -------------------------------------------------------------------------- */
+
+test("fuseCalibratedRisks applies the metadata fusion params and reports mode", () => {
+  const meta = { calibrated_fusion: JSON.parse(readText("models/shelterboost_meta.json")).calibrated_fusion };
+  const fused = fuseCalibratedRisks(0.4, 0.6, 0.5, true, meta.calibrated_fusion);
+  assert.equal(fused.mode, "fused-int8");
+  assert.equal(fused.usedVision, true);
+  assert.ok(fused.wait100d > 0 && fused.wait100d < 1);
+  assert.ok(fused.wait30d > 0 && fused.wait30d < 1);
+  assert.ok(fused.wait100d <= fused.wait30d, "P(100d) must never exceed P(30d)");
+  assert.ok(meta.calibrated_fusion.speed4_100d.intercept === 0.072765);
+});
+
+test("fuseCalibratedRisks enforces monotonicity P(100d) <= P(30d)", () => {
+  for (const [t100, t30, vis] of [
+    [0.9, 0.1, 0.95],
+    [0.2, 0.2, 0.99],
+    [0.99, 0.01, 0.01],
+    [0.5, 0.5, 0.5],
+  ]) {
+    const fused = fuseCalibratedRisks(t100, t30, vis, true);
+    assert.ok(fused.wait100d <= fused.wait30d, `monotonicity violated for ${t100}/${t30}/${vis}`);
+  }
+});
+
+test("fuseCalibratedRisks falls back to tabular-only when no photo is present", () => {
+  const fused = fuseCalibratedRisks(0.4, 0.7, 0.9, false);
+  assert.equal(fused.mode, "tabular-only-int8");
+  assert.equal(fused.usedVision, false);
+  const noVision = fuseCalibratedRisks(0.4, 0.7, Number.NaN, true);
+  assert.equal(noVision.usedVision, false);
+  const higher = fuseCalibratedRisks(0.8, 0.9, 0.5, true);
+  const lower = fuseCalibratedRisks(0.1, 0.2, 0.5, true);
+  assert.ok(higher.wait100d > lower.wait100d, "higher tabular risk must produce higher fused risk");
+});
+
+test("fuseCalibratedRisks is monotone in the vision risk term", () => {
+  const lowVis = fuseCalibratedRisks(0.4, 0.7, 0.1, true);
+  const highVis = fuseCalibratedRisks(0.4, 0.7, 0.9, true);
+  assert.ok(highVis.wait100d > lowVis.wait100d);
+});
+
+/* -------------------------------------------------------------------------- */
+/* allocateFairSpotlight                                                      */
+/* -------------------------------------------------------------------------- */
+
+function makeSpotlightPets(count = 20) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `P-${String(index + 1).padStart(2, "0")}`,
+    wait100d: 1 - index / count,
+  }));
+}
+
+test("allocateFairSpotlight splits slots 80/20 between priority and discovery", () => {
+  const pets = makeSpotlightPets(20);
+  const result = allocateFairSpotlight(pets, 10);
+  assert.equal(result.selected.length, 10);
+  assert.equal(result.priorityIds.length, 8);
+  assert.equal(result.discoveryIds.length, 2);
+  assert.equal(result.priorityIds[0], "P-01", "highest wait risk first");
+  assert.equal(new Set([...result.priorityIds, ...result.discoveryIds]).size, 10, "no duplicates");
+  assert.equal(result.coverageRatio, 1);
+});
+
+test("allocateFairSpotlight respects staff pinned and excluded overrides", () => {
+  const pets = makeSpotlightPets(10);
+  const result = allocateFairSpotlight(pets, 5, {
+    pinned: ["P-10"],
+    excluded: ["P-01", "P-02"],
+  });
+  const ids = result.selected.map((pet) => pet.id);
+  assert.ok(ids.includes("P-10"), "pinned pet must be selected");
+  assert.ok(!ids.includes("P-01") && !ids.includes("P-02"), "excluded pets must be dropped");
+  assert.equal(ids.length, 5);
+});
+
+test("allocateFairSpotlight is deterministic and rotates discovery by offset", () => {
+  const pets = makeSpotlightPets(20);
+  const first = allocateFairSpotlight(pets, 10);
+  const repeat = allocateFairSpotlight(pets, 10);
+  assert.deepEqual(
+    first.selected.map((pet) => pet.id),
+    repeat.selected.map((pet) => pet.id),
+  );
+  const rotated = allocateFairSpotlight(pets, 10, { rotationOffset: 3 });
+  assert.notDeepEqual(first.discoveryIds, rotated.discoveryIds);
+});
+
+test("allocateFairSpotlight handles zero slots, empty lists, and custom shares", () => {
+  assert.equal(allocateFairSpotlight([], 5).selected.length, 0);
+  assert.equal(allocateFairSpotlight(makeSpotlightPets(3), 0).selected.length, 0);
+  const allPriority = allocateFairSpotlight(makeSpotlightPets(10), 4, { priorityShare: 1 });
+  assert.equal(allPriority.discoveryIds.length, 0);
+  assert.equal(allPriority.priorityIds.length, 4);
+  const capped = allocateFairSpotlight(makeSpotlightPets(3), 10);
+  assert.equal(capped.selected.length, 3);
+});
+
+/* -------------------------------------------------------------------------- */
+/* formatRiskPlainLanguage                                                    */
+/* -------------------------------------------------------------------------- */
+
+test("formatRiskPlainLanguage never stigmatizes or emits a raw percentage", () => {
+  for (const prob of [0.05, 0.28, 0.62, 0.97]) {
+    const text = formatRiskPlainLanguage(prob);
+    assert.ok(!/%/.test(text), `no raw percent in: ${text}`);
+    assert.ok(!/risk/i.test(text), `no risk jargon in: ${text}`);
+    assert.ok(/in 10 similar pets wait past 100 days/.test(text));
+  }
+});
+
+test("formatRiskPlainLanguage picks the right empathetic tier and clamps extremes", () => {
+  assert.match(formatRiskPlainLanguage(0.6), /^Needs extra visibility/);
+  assert.match(formatRiskPlainLanguage(0.3), /^Could use a second look/);
+  assert.match(formatRiskPlainLanguage(0.1), /^Likely steady interest/);
+  assert.match(formatRiskPlainLanguage(0.9), /~9 in 10/);
+  assert.match(formatRiskPlainLanguage(0), /~1 in 10/);
+  assert.match(formatRiskPlainLanguage(Number.NaN), /~1 in 10/);
+  assert.match(formatRiskPlainLanguage(5), /~9 in 10/);
+});
+
+/* -------------------------------------------------------------------------- */
+/* parseShelterCsv + exportSafeCsv                                            */
+/* -------------------------------------------------------------------------- */
+
+const SAMPLE_CSV = [
+  "id,name,type,age,breed,colouR,state,description",
+  'SB-0001,Biscuit,Dog,36,Mixed Breed,Brown,Selangor,"Gentle, calm boy"',
+  'SB-0002,Mochi,Cat,12,"Domestic Short Hair",White,Pulau Pinang,"Loves\nwindows"',
+].join("\n");
+
+test("parseShelterCsv handles quoted commas and newlines and maps human labels", () => {
+  const { rows, warnings } = parseShelterCsv(SAMPLE_CSV);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(warnings, []);
+  assert.equal(rows[0].id, "SB-0001");
+  assert.equal(rows[0].Type, 1);
+  assert.equal(rows[0].Breed1, 307);
+  assert.equal(rows[0].Color1, 2);
+  assert.equal(rows[0].State, 41326);
+  assert.equal(rows[0].Description, "Gentle, calm boy");
+  assert.equal(rows[1].Type, 2);
+  assert.equal(rows[1].Color1, 7);
+  assert.equal(rows[1].State, 41327);
+  assert.match(rows[1].Description, /Loves\s+windows/);
+});
+
+test("parseShelterCsv reports row-level warnings for invalid fields", () => {
+  const csv = "id,name,type,age,breed,color,state\nSB-1,Test,Unicorn,abc,,Brown,Atlantis\n";
+  const { rows, warnings } = parseShelterCsv(csv);
+  assert.equal(rows.length, 1);
+  const fields = warnings.map((entry) => entry.field);
+  assert.ok(fields.includes("Type"));
+  assert.ok(fields.includes("Age"));
+  assert.ok(fields.includes("Breed1"));
+  assert.ok(fields.includes("State"));
+  assert.equal(rows[0].Age, 0);
+  assert.equal(rows[0].Breed1, 0);
+  assert.equal(warnings[0].row, 2);
+});
+
+test("parseShelterCsv tolerates empty input and a header-only file", () => {
+  assert.deepEqual(parseShelterCsv(""), { rows: [], warnings: [] });
+  assert.deepEqual(parseShelterCsv("   \n  "), { rows: [], warnings: [] });
+  const headerOnly = parseShelterCsv("id,name,type,age,breed,color,state\n");
+  assert.equal(headerOnly.rows.length, 0);
+  const bom = parseShelterCsv(`\uFEFF${SAMPLE_CSV}`);
+  assert.equal(bom.rows.length, 2);
+});
+
+test("exportSafeCsv neutralizes formula injection and round-trips", () => {
+  const csv = exportSafeCsv(
+    [
+      { id: "SB-1", name: "=cmd|' /C calc'!A0", story: "+SUM(A1:A2)", note: "-2+3", handle: "@evil", tab: "\tx" },
+      { id: "SB-2", name: "Normal, quoted", story: 'He said "hi"', note: "plain", handle: "ok", tab: "y" },
+    ],
+    ["id", "name", "story", "note", "handle", "tab"],
+  );
+  assert.ok(csv.startsWith("id,name,story,note,handle,tab"));
+  assert.ok(csv.includes("'=cmd|' /C calc'!A0"), "= prefix must be neutralized");
+  assert.ok(csv.includes("'+SUM(A1:A2)"));
+  assert.ok(csv.includes("'-2+3"));
+  assert.ok(csv.includes("'@evil"));
+  assert.ok(csv.includes("'\tx"));
+  assert.ok(csv.includes('"Normal, quoted"'));
+  assert.ok(csv.includes('"He said ""hi"""'));
+  const parsed = parseShelterCsv(csv);
+  assert.equal(parsed.rows.length, 2);
+  assert.equal(parsed.rows[0].name, "'=cmd|' /C calc'!A0");
+});
+
+test("exportSafeCsv handles empty rows and infers columns", () => {
+  assert.equal(exportSafeCsv([], ["a", "b"]), "a,b\r\n");
+  const inferred = exportSafeCsv([{ a: 1, b: 2 }], []);
+  assert.equal(inferred, "a,b\r\n1,2\r\n");
+  assert.equal(exportSafeCsv([{ a: 1 }], ["a", { key: "b", label: "Bee" }]), "a,Bee\r\n1,\r\n");
+});
+
+/* -------------------------------------------------------------------------- */
+/* reconcileBankStatementCsv                                                  */
+/* -------------------------------------------------------------------------- */
+
+const BANK_CSV = [
+  "date,reference,amount_rm,description,donor_name,account_no",
+  "2025-01-02,SB-0001-SPOT,20.00,Gift from Aisyah, Aisyah binti Ali,1234567890",
+  "2025-01-03,SB-0001-SPOT,15.50,Gift from Daniel,Daniel Tan,9876543210",
+  "2025-01-04,SB-0002-CARE,RM 30.00,Gift from Mei,Mei Ling,5555555555",
+  "2025-01-05,UNRELATED-REF,10.00,Unknown transfer,Someone Else,1111111111",
+].join("\n");
+
+test("reconcileBankStatementCsv confirms per-pet totals from SB reference codes", () => {
+  const result = reconcileBankStatementCsv(BANK_CSV, [{ id: "SB-0001" }, { id: "SB-0002" }]);
+  assert.equal(result.confirmedCount, 3);
+  assert.equal(result.confirmedRm, 65.5);
+  assert.equal(result.unmatchedCount, 1);
+  assert.equal(result.rows.length, 4);
+  const pet1 = result.pets.find((entry) => entry.petId === "SB-0001");
+  assert.equal(pet1.confirmedCount, 2);
+  assert.equal(pet1.confirmedRm, 35.5);
+  const pet2 = result.pets.find((entry) => entry.petId === "SB-0002");
+  assert.equal(pet2.confirmedRm, 30);
+  assert.equal(result.summary.donorPiiIncluded, false);
+  assert.equal(result.summary.currency, "MYR");
+});
+
+test("reconcileBankStatementCsv never leaks donor names or account numbers", () => {
+  const result = reconcileBankStatementCsv(BANK_CSV, [{ id: "SB-0001" }, { id: "SB-0002" }]);
+  const serialized = JSON.stringify(result) + JSON.stringify(result.summary);
+  for (const secret of ["Aisyah", "Daniel Tan", "Mei Ling", "1234567890", "9876543210", "Someone Else"]) {
+    assert.ok(!serialized.includes(secret), `donor PII leaked: ${secret}`);
+  }
+  for (const row of result.rows) {
+    assert.deepEqual(
+      Object.keys(row).sort(),
+      ["amountRm", "date", "matched", "petId", "reason", "reference", "tag"],
+    );
+  }
+});
+
+test("reconcileBankStatementCsv flags unknown pets and invalid amounts", () => {
+  const csv = [
+    "date,reference,amount_rm",
+    "2025-01-01,SB-0099-SPOT,10.00",
+    "2025-01-02,SB-0001-SPOT,not-a-number",
+    "2025-01-03,,5.00",
+  ].join("\n");
+  const result = reconcileBankStatementCsv(csv, [{ id: "SB-0001" }]);
+  assert.equal(result.confirmedCount, 0);
+  assert.equal(result.confirmedRm, 0);
+  assert.equal(result.unmatchedCount, 3);
+  assert.equal(result.rows[0].reason, "unknown_pet");
+  assert.equal(result.rows[1].reason, "invalid_amount");
+  assert.equal(result.rows[2].reason, "missing_reference_code");
+});
+
+test("reconcileBankStatementCsv handles flexible headers and empty input", () => {
+  const flexible = ["DuitNow Ref,Memo,Amount", "SB-0003-CARE,thank you,12.50"].join("\n");
+  const result = reconcileBankStatementCsv(flexible, ["SB-0003"]);
+  assert.equal(result.confirmedCount, 1);
+  assert.equal(result.confirmedRm, 12.5);
+  const empty = reconcileBankStatementCsv("", []);
+  assert.equal(empty.confirmedCount, 0);
+  assert.equal(empty.rows.length, 0);
+  const noColumns = reconcileBankStatementCsv("foo,bar\n1,2\n", []);
+  assert.equal(noColumns.rows.length, 0);
+  const noKnown = reconcileBankStatementCsv("date,reference,amount_rm\n2025-01-01,SB-0001-X,5.00\n", []);
+  assert.equal(noKnown.confirmedCount, 1, "empty known list confirms any valid SB code");
+});
+
+/* -------------------------------------------------------------------------- */
+/* encodeCardHash / decodeCardHash                                            */
+/* -------------------------------------------------------------------------- */
+
+test("encodeCardHash round-trips safe display fields", () => {
+  const card = {
+    name: "Biscuit",
+    species: "Dog",
+    breed: "Mixed Breed",
+    ageMonths: 36,
+    state: "Perak",
+    story: "Calm older gentleman",
+    careGoalRm: 45,
+    carePurpose: "monthly heart check-up",
+    refCode: "SB-0001-SPOT",
+    wait100d: 0.62,
+  };
+  const hash = encodeCardHash(card);
+  assert.match(hash, /^[A-Za-z0-9_-]+$/, "must be URL-safe base64");
+  const decoded = decodeCardHash(`#card=${hash}`);
+  assert.deepEqual(decoded, card);
+});
+
+test("decodeCardHash strips untrusted payment URLs and bank destinations", () => {
+  const evil = {
+    name: "Biscuit",
+    careGoalRm: 45,
+    paymentUrl: "https://evil.example/pay",
+    donateUrl: "javascript:alert(1)",
+    qrUrl: "data:text/html,<script>1</script>",
+    iban: "MY00EVIL0000000000",
+    story: "Call https://evil.example/now",
+    carePurpose: "http://phish.example/donate",
+  };
+  const hash = encodeCardHash(evil);
+  const decoded = decodeCardHash(`card=${hash}`);
+  assert.equal(decoded.name, "Biscuit");
+  assert.equal(decoded.careGoalRm, 45);
+  for (const forbidden of ["paymentUrl", "donateUrl", "qrUrl", "iban", "accountNumber", "bankAccount"]) {
+    assert.ok(!(forbidden in decoded), `${forbidden} must be stripped`);
+  }
+  assert.ok(!("story" in decoded), "http(s) field value must be rejected");
+  assert.ok(!("carePurpose" in decoded), "javascript/http value must be rejected");
+  assert.ok(!/https?:\/\//.test(JSON.stringify(decoded)));
+});
+
+test("decodeCardHash rejects malformed and non-object payloads", () => {
+  assert.equal(decodeCardHash(""), null);
+  assert.equal(decodeCardHash(null), null);
+  assert.equal(decodeCardHash("#card="), null);
+  assert.equal(decodeCardHash("#card=not-valid-base64!!!"), null);
+  const arrayPayload = Buffer.from("[1,2,3]", "utf8").toString("base64url");
+  assert.equal(decodeCardHash(`#card=${arrayPayload}`), null);
+  const stringPayload = Buffer.from('"hello"', "utf8").toString("base64url");
+  assert.equal(decodeCardHash(`#card=${stringPayload}`), null);
+  const nullPayload = Buffer.from("null", "utf8").toString("base64url");
+  assert.equal(decodeCardHash(`#card=${nullPayload}`), null);
+});
+
+/* -------------------------------------------------------------------------- */
+/* buildMonthlyReminderIcs                                                    */
+/* -------------------------------------------------------------------------- */
+
+test("buildMonthlyReminderIcs emits RFC-5545 structure with monthly recurrence", () => {
+  const ics = buildMonthlyReminderIcs(
+    { id: "SB-0001", name: "Biscuit", careGoalRm: 45, carePurpose: "monthly heart check-up" },
+    "Willow Lane Kennel (fictional)",
+    "https://example.org/campaign/SB-0001",
+  );
+  assert.ok(ics.startsWith("BEGIN:VCALENDAR\r\n"));
+  assert.ok(ics.includes("VERSION:2.0"));
+  assert.ok(ics.includes("PRODID:"));
+  assert.ok(ics.includes("BEGIN:VEVENT"));
+  assert.ok(ics.includes("END:VEVENT"));
+  assert.ok(ics.includes("END:VCALENDAR"));
+  assert.ok(ics.includes("RRULE:FREQ=MONTHLY;COUNT=6"));
+  assert.match(ics, /UID:SB-0001-monthly-reminder@shelterboost\.local/);
+  assert.match(ics, /DTSTAMP:\d{8}T\d{6}Z/);
+  assert.match(ics, /DTSTART:\d{8}T090000Z/);
+  assert.ok(ics.includes("SUMMARY:Check in on Biscuit at Willow Lane Kennel (fictional)"));
+  assert.ok(ics.includes("45"));
+  assert.ok(ics.endsWith("\r\n"));
+  for (const line of ics.split("\r\n")) {
+    assert.ok(Buffer.byteLength(line, "utf8") <= 76, `line exceeds 75 octets: ${line}`);
+  }
+});
+
+test("buildMonthlyReminderIcs escapes special characters and works without optional args", () => {
+  const ics = buildMonthlyReminderIcs({ id: "SB-0002", name: "Mochi; the, cat" });
+  assert.ok(!ics.includes("Mochi; the, cat"), "raw delimiter characters must be escaped");
+  assert.ok(ics.includes("Mochi\\; the\\, cat"));
+  assert.ok(!ics.includes("URL:"));
+  assert.ok(ics.includes("RRULE:FREQ=MONTHLY;COUNT=6"));
+  const bare = buildMonthlyReminderIcs({});
+  assert.ok(bare.includes("UID:pet-monthly-reminder@shelterboost.local"));
+  assert.ok(bare.includes("Check in on this pet"));
+});
+
+/* -------------------------------------------------------------------------- */
+/* evaluateCoverCandidates                                                    */
+/* -------------------------------------------------------------------------- */
+
+test("evaluateCoverCandidates picks a clear winner above the 1.5-pt threshold", () => {
+  const result = evaluateCoverCandidates([62.4, 71.8, 68.0]);
+  assert.equal(result.winnerIndex, 1);
+  assert.equal(result.tooCloseToCall, false);
+  assert.equal(result.gap, 3.8);
+  assert.match(result.summary, /clear cover pick/);
+});
+
+test("evaluateCoverCandidates declares Too close to call below 1.5 pts", () => {
+  const close = evaluateCoverCandidates([70.0, 69.1, 40.0]);
+  assert.equal(close.winnerIndex, 0);
+  assert.equal(close.tooCloseToCall, true);
+  assert.ok(close.gap < 1.5);
+  assert.match(close.summary, /Too close to call/);
+
+  const boundary = evaluateCoverCandidates([70.0, 68.5]);
+  assert.equal(boundary.gap, 1.5);
+  assert.equal(boundary.tooCloseToCall, false, "exact threshold is not too close");
+
+  const custom = evaluateCoverCandidates([70.0, 68.0], 2.5);
+  assert.equal(custom.tooCloseToCall, true, "caller can widen the noise floor");
+});
+
+test("evaluateCoverCandidates handles objects, single candidate, and bad input", () => {
+  const objects = evaluateCoverCandidates([
+    { pawpularity: 55, label: "Dim intake" },
+    { score: 66.5, label: "Window light" },
+  ]);
+  assert.equal(objects.winnerIndex, 1);
+  assert.equal(objects.tooCloseToCall, false);
+  assert.match(objects.summary, /Window light/);
+  const single = evaluateCoverCandidates([48]);
+  assert.equal(single.winnerIndex, 0);
+  assert.equal(single.tooCloseToCall, false);
+  const empty = evaluateCoverCandidates([]);
+  assert.equal(empty.winnerIndex, -1);
+  assert.throws(() => evaluateCoverCandidates("nope"), TypeError);
+});
+
+/* -------------------------------------------------------------------------- */
+/* computeBudgetEconomics                                                     */
+/* -------------------------------------------------------------------------- */
+
+test("computeBudgetEconomics reports the honest zero-donation downside", () => {
+  const econ = computeBudgetEconomics({
+    activeUsers: 1000,
+    handoffRate: 0.1,
+    completionRate: 0,
+    avgGiftRm: 20,
+    processingFeePct: 2.5,
+    staffMinutesPerWeek: 30,
+    hourlyRateRm: 22,
+    modelTransferMb: 3.9,
+    cachedReturnShare: 0.6,
+  });
+  assert.equal(econ.revenue.grossGiftRm, 0);
+  assert.equal(econ.revenue.processingFeeRm, 0);
+  assert.equal(econ.zeroDonation.grossGiftRm, 0);
+  assert.equal(econ.zeroDonation.processingFeeRm, 0);
+  assert.ok(econ.zeroDonation.netShelterProceedsRm <= 0);
+  assert.equal(econ.zeroDonation.netShelterProceedsRm, -econ.costs.staffLaborRm);
+  assert.match(econ.zeroDonation.note, /zero gifts/i);
+});
+
+test("computeBudgetEconomics computes fees, labor, hosting caps, and hosted-API savings", () => {
+  const econ = computeBudgetEconomics({
+    activeUsers: 1000,
+    handoffRate: 0.08,
+    completionRate: 0.25,
+    avgGiftRm: 20,
+    processingFeePct: 2.5,
+    staffMinutesPerWeek: 30,
+    hourlyRateRm: 22,
+    modelTransferMb: 3.9,
+    cachedReturnShare: 0.6,
+  });
+  assert.equal(econ.funnel.handoffs, 80);
+  assert.equal(econ.funnel.completedGifts, 20);
+  assert.equal(econ.revenue.grossGiftRm, 400);
+  assert.equal(econ.revenue.processingFeeRm, 10);
+  assert.equal(econ.revenue.netAfterFeesRm, 390);
+  assert.equal(econ.costs.staffMinutesMonthly, 130);
+  assert.ok(Math.abs(econ.costs.staffLaborRm - 47.67) < 0.01);
+  assert.ok(Math.abs(econ.netShelterProceedsRm - 342.33) < 0.01);
+  assert.equal(econ.hosting.monthlyHostingUsd, 0);
+  assert.equal(econ.hosting.githubPagesGbPerMonth, 100);
+  assert.equal(econ.hosting.cloudflarePagesUnlimited, true);
+  assert.ok(econ.hosting.withinGitHubPagesAllowance);
+  assert.ok(econ.hosting.transferGbPerMonth < 100);
+  assert.equal(econ.hostedApiComparison.localMonthlyUsd, 0);
+  assert.equal(econ.hostedApiComparison.selfHostedMonthlyUsd, 0);
+  assert.ok(econ.hostedApiComparison.hostedApiMonthlyUsd > 0);
+  assert.equal(econ.hostedApiComparison.savingsUsd, econ.hostedApiComparison.hostedApiMonthlyUsd);
+});
+
+test("computeBudgetEconomics scales transfer caps and clamps nonsense inputs", () => {
+  const huge = computeBudgetEconomics({
+    activeUsers: 50_000,
+    cachedReturnShare: 0,
+    modelTransferMb: 3.9,
+  });
+  assert.ok(huge.hosting.transferGbPerMonth > 100, "large uncached traffic exceeds the 100 GB GitHub Pages cap");
+  assert.equal(huge.hosting.withinGitHubPagesAllowance, false);
+  const clamped = computeBudgetEconomics({
+    activeUsers: -5,
+    handoffRate: 5,
+    completionRate: -1,
+    avgGiftRm: -10,
+    processingFeePct: -1,
+    staffMinutesPerWeek: -20,
+    hourlyRateRm: -3,
+    cachedReturnShare: 3,
+  });
+  assert.equal(clamped.inputs.activeUsers, 0);
+  assert.equal(clamped.inputs.handoffRate, 1);
+  assert.equal(clamped.inputs.completionRate, 0);
+  assert.equal(clamped.inputs.avgGiftRm, 0);
+  assert.equal(clamped.inputs.cachedReturnShare, 1);
+  assert.equal(clamped.revenue.grossGiftRm, 0);
+  assert.equal(clamped.netShelterProceedsRm, 0);
+  const defaults = computeBudgetEconomics();
+  assert.ok(defaults.funnel.activeUsers > 0);
+});
+
+/* -------------------------------------------------------------------------- */
+/* v2 shell assets (service worker, keepsake canvas, health endpoint)         */
+/* -------------------------------------------------------------------------- */
+
+test("keepsake-canvas.js exports the three Section B renderers with no unsafe sinks", () => {
+  const source = readText("js/keepsake-canvas.js");
+  assert.match(source, /export function renderKeepsakeCard\(/);
+  assert.match(source, /export function renderShelterSponsorCard\(/);
+  assert.match(source, /export function applyConservativeAutoEnhance\(/);
+  assert.match(source, /1080/);
+  assert.match(source, /1350/);
+  assert.match(source, /1\.25/);
+  assert.match(source, /Demo campaign/);
+  assert.doesNotMatch(source, /innerHTML|outerHTML|document\.write|eval\(/);
+  assert.ok(!new RegExp("petfinder" + "\\.my", "i").test(source));
+});
+
+test("web/sw.js is a same-origin cache-first offline service worker", () => {
+  const source = readText("sw.js");
+  assert.match(source, /addEventListener\("install"/);
+  assert.match(source, /addEventListener\("activate"/);
+  assert.match(source, /addEventListener\("fetch"/);
+  assert.match(source, /caches\.open\(CACHE_NAME\)/);
+  assert.match(source, /index\.html/);
+  assert.match(source, /shelterboost_pawpularity_int8\.onnx/);
+  assert.match(source, /url\.origin !== self\.location\.origin/);
+  assert.doesNotMatch(source, /innerHTML|eval\(/);
+  assert.ok(!new RegExp("petfinder" + "\\.my", "i").test(source));
+});
+
+test("web/api/health is a plain static JSON health endpoint", () => {
+  const raw = readText("api/health/index.html").trim();
+  const parsed = JSON.parse(raw);
+  assert.deepEqual(parsed, { status: "ok", service: "shelterboost-zero-cost" });
+});
+
+test("web ships zero .png/.jpg/.csv assets and zero stub markers", () => {
+  const walk = (dir) => {
+    const entries = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === "__pycache__") {
+          continue;
+        }
+        entries.push(...walk(full));
+      } else {
+        entries.push(full);
+      }
+    }
+    return entries;
+  };
+  const files = walk(WEB);
+  for (const file of files) {
+    assert.ok(!/\.(png|jpe?g|csv|zip)$/i.test(file), `forbidden binary/data asset in web/: ${file}`);
+  }
+  for (const file of files.filter((name) => /\.(js|html|css|json)$/i.test(name))) {
+    const text = readFileSync(file, "utf8");
+    for (const marker of ["TO" + "DO", "FIX" + "ME", "X" + "XX", "NotImplemented" + "Error", "PLACE" + "HOLDER"]) {
+      assert.ok(!text.includes(marker), `${file} contains an unfinished-work marker`);
+    }
+    assert.doesNotMatch(text, /(KGAT_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})/);
+  }
 });

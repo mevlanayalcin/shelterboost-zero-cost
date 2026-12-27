@@ -97,8 +97,8 @@ export const PAW_FEATURES = Object.freeze([
 
 export const PHASH_HAMMING_THRESHOLD = 8;
 
-/** Honest label for the photo score while the vision student is gated. */
-export const COMPOSITION_HEURISTIC_LABEL = "Composition Heuristic (Vision ONNX gated for Jan 10 sprint)";
+/** Honest label for the offline photo composition fallback. */
+export const COMPOSITION_HEURISTIC_LABEL = "Browser Composition Fallback (Offline Mode)";
 
 /**
  * Which photo channel the UI should present.
@@ -1157,4 +1157,1064 @@ export function blendTabularAndVisualRisk(tabularRisk, visualRisk, visualWeight 
   const lv = Math.log(v / (1 - v));
   const fused = 1 / (1 + Math.exp(-((1 - w) * lt + w * lv)));
   return round(Math.min(1, Math.max(0, fused)), 4);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Catalogs — human-readable intake pickers                                    */
+/* -------------------------------------------------------------------------- */
+
+/** Common dog and cat breeds mapped to the PetFinder.my numeric Breed1 codes. */
+export const BREED_CATALOG = Object.freeze([
+  { id: 307, species: "Dog", name: "Mixed Breed" },
+  { id: 15, species: "Dog", name: "Labrador Retriever" },
+  { id: 201, species: "Dog", name: "Golden Retriever" },
+  { id: 224, species: "Dog", name: "Poodle" },
+  { id: 59, species: "Dog", name: "Beagle" },
+  { id: 137, species: "Dog", name: "Terrier" },
+  { id: 300, species: "Dog", name: "Shih Tzu" },
+  { id: 235, species: "Dog", name: "Husky" },
+  { id: 184, species: "Dog", name: "German Shepherd" },
+  { id: 102, species: "Dog", name: "Cocker Spaniel" },
+  { id: 202, species: "Cat", name: "Domestic Short Hair" },
+  { id: 266, species: "Cat", name: "Domestic Short Hair" },
+  { id: 265, species: "Cat", name: "Domestic Medium Hair" },
+  { id: 264, species: "Cat", name: "Domestic Long Hair" },
+  { id: 262, species: "Cat", name: "Domestic Short Hair" },
+  { id: 263, species: "Cat", name: "Domestic Long Hair" },
+  { id: 111, species: "Cat", name: "Siamese" },
+  { id: 151, species: "Cat", name: "Persian" },
+  { id: 274, species: "Cat", name: "Calico" },
+  { id: 278, species: "Cat", name: "Tabby" },
+].map((entry) => Object.freeze(entry)));
+
+/** Fur/coat colour codes with accessible swatch hexes. */
+export const COLOR_CATALOG = Object.freeze([
+  { id: 1, name: "Black", hex: "#1c1c1c" },
+  { id: 2, name: "Brown", hex: "#6b4423" },
+  { id: 3, name: "Golden", hex: "#c8901e" },
+  { id: 4, name: "Yellow", hex: "#e8c84a" },
+  { id: 5, name: "Cream", hex: "#f0e2c8" },
+  { id: 6, name: "Gray", hex: "#808080" },
+  { id: 7, name: "White", hex: "#f4f4f4" },
+].map((entry) => Object.freeze(entry)));
+
+/** All 15 Malaysian state/territory codes used by the adoption dataset. */
+export const STATE_CATALOG = Object.freeze([
+  { id: 41324, name: "Johor" },
+  { id: 41325, name: "Kedah" },
+  { id: 41326, name: "Selangor" },
+  { id: 41327, name: "Pulau Pinang" },
+  { id: 41328, name: "Pahang" },
+  { id: 41329, name: "Negeri Sembilan" },
+  { id: 41330, name: "Perak" },
+  { id: 41331, name: "Kelantan" },
+  { id: 41332, name: "Terengganu" },
+  { id: 41333, name: "Melaka" },
+  { id: 41334, name: "Sarawak" },
+  { id: 41335, name: "Sabah" },
+  { id: 41336, name: "Perlis" },
+  { id: 41337, name: "Kuala Lumpur" },
+  { id: 41415, name: "Putrajaya" },
+].map((entry) => Object.freeze(entry)));
+
+function normalizeLabel(value) {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ");
+}
+
+function findByCatalogName(catalog, value) {
+  const key = normalizeLabel(value);
+  if (key.length === 0) {
+    return null;
+  }
+  for (const entry of catalog) {
+    if (normalizeLabel(entry.name) === key) {
+      return entry;
+    }
+  }
+  for (const entry of catalog) {
+    if (normalizeLabel(entry.name).includes(key) || key.includes(normalizeLabel(entry.name))) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+function findByCatalogId(catalog, value) {
+  const numericValue = Number(value);
+  if (!Number.isFinite(numericValue)) {
+    return null;
+  }
+  return catalog.find((entry) => entry.id === numericValue) ?? null;
+}
+
+function resolveCode(value, catalog, fallback = 0) {
+  if (value === null || value === undefined || String(value).trim() === "") {
+    return fallback;
+  }
+  const byName = findByCatalogName(catalog, value);
+  if (byName) {
+    return byName.id;
+  }
+  const parsed = Number(String(value).trim());
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return parsed;
+  }
+  return fallback;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Calibrated nested-OOF fusion                                               */
+/* -------------------------------------------------------------------------- */
+
+const FUSION_100D_DEFAULTS = Object.freeze({
+  intercept: 0.072765,
+  w_logit_tab: 0.625626,
+  w_logit_vis: 0.409514,
+  w_photo_missing: 0.464057,
+});
+
+const FUSION_30D_DEFAULTS = Object.freeze({
+  intercept: -0.004967,
+  w_logit_tab: 0.589958,
+  w_logit_vis: 0.371433,
+  w_photo_missing: 0.427204,
+});
+
+function logit(probability) {
+  const p = Math.min(0.999, Math.max(0.001, Number(probability)));
+  return Math.log(p / (1 - p));
+}
+
+function sigmoid(value) {
+  return 1 / (1 + Math.exp(-value));
+}
+
+function resolveFusionParams(fusionParams) {
+  const source = fusionParams || {};
+  const hasSplit = source.speed4_100d || source.speed3_30d;
+  const param100 = hasSplit ? source.speed4_100d : source;
+  const param30 = hasSplit ? source.speed3_30d : source;
+  return {
+    p100: { ...FUSION_100D_DEFAULTS, ...(param100 || {}) },
+    p30: { ...FUSION_30D_DEFAULTS, ...(param30 || {}) },
+  };
+}
+
+/**
+ * Apply the calibrated nested-OOF logistic fusion stacker.
+ *
+ * @param {number} tabRisk100 tabular P(wait > 100d) in (0, 1)
+ * @param {number} tabRisk30 tabular P(wait > 30d) in (0, 1)
+ * @param {number|null} visRisk vision P(wait > 100d) from the int8 CNN
+ * @param {boolean} hasPhoto whether a photo was scored
+ * @param {Record<string, any>} [fusionParams] `meta.calibrated_fusion`
+ * @returns {{wait100d: number, wait30d: number, usedVision: boolean, mode: string}}
+ */
+export function fuseCalibratedRisks(tabRisk100, tabRisk30, visRisk, hasPhoto, fusionParams) {
+  const params = resolveFusionParams(fusionParams);
+  const tab100 = Math.min(0.999, Math.max(0.001, numeric(tabRisk100, 0.5)));
+  const tab30 = Math.min(0.999, Math.max(0.001, numeric(tabRisk30, 0.5)));
+  const visionUsable = Boolean(hasPhoto) && visRisk !== null && visRisk !== undefined && Number.isFinite(Number(visRisk));
+  const visionTerm = visionUsable ? logit(Number(visRisk)) : 0;
+
+  const combine = (p, values) => {
+    const linear = visionUsable
+      ? values.intercept + values.w_logit_tab * logit(p) + values.w_logit_vis * visionTerm
+      : values.intercept + values.w_logit_tab * logit(p) + values.w_photo_missing;
+    return clamp01(sigmoid(linear));
+  };
+
+  const raw100 = combine(tab100, params.p100);
+  const raw30 = combine(tab30, params.p30);
+  const wait30d = round(raw30, 4);
+  const wait100d = round(Math.min(raw100, raw30), 4);
+  return {
+    wait100d,
+    wait30d,
+    usedVision: visionUsable,
+    mode: hasPhoto ? "fused-int8" : "tabular-only-int8",
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Fair 80/20 spotlight allocation                                            */
+/* -------------------------------------------------------------------------- */
+
+function petIdOf(pet, index) {
+  if (pet && typeof pet === "object" && pet.id !== undefined && pet.id !== null) {
+    return String(pet.id);
+  }
+  return String(index);
+}
+
+function waitRiskOf(pet) {
+  if (!pet || typeof pet !== "object") {
+    return 0;
+  }
+  const value = pet.wait100d ?? pet.risk ?? pet.waitProb ?? pet.risk100d ?? 0;
+  return clamp01(numeric(value, 0));
+}
+
+/**
+ * Transparent 80/20 spotlight: most slots go to pets with the longest expected
+ * wait, the rest rotate for discovery. Staff can exclude or pin pets.
+ *
+ * @param {Array<{id?: string, wait100d?: number, risk?: number}>} pets
+ * @param {number} maxSlots
+ * @param {{priorityShare?: number, excluded?: Iterable<string>, pinned?: Iterable<string>, rotationOffset?: number}} [options]
+ * @returns {{selected: Array<object>, priorityIds: string[], discoveryIds: string[], coverageRatio: number}}
+ */
+export function allocateFairSpotlight(pets, maxSlots, options = {}) {
+  const list = Array.isArray(pets) ? pets : [];
+  const slots = Math.max(0, Math.trunc(numeric(maxSlots, 0)));
+  const priorityShare = clamp01(options.priorityShare ?? 0.8);
+  const excludedSet = new Set([...(options.excluded || [])].map(String));
+  const pinnedList = [...(options.pinned || [])].map(String);
+  const pinnedSet = new Set(pinnedList);
+  const rotationOffset = Math.max(0, Math.trunc(numeric(options.rotationOffset, 0)));
+
+  const eligible = list
+    .map((pet, index) => ({ pet, id: petIdOf(pet, index), risk: waitRiskOf(pet), index }))
+    .filter((entry) => !excludedSet.has(entry.id));
+
+  const byId = new Map(eligible.map((entry) => [entry.id, entry]));
+  const selected = [];
+  const priorityIds = [];
+  const discoveryIds = [];
+
+  for (const pinId of pinnedList) {
+    if (selected.length >= slots) {
+      break;
+    }
+    const entry = byId.get(pinId);
+    if (entry) {
+      selected.push(entry.pet);
+      priorityIds.push(entry.id);
+      byId.delete(pinId);
+    }
+  }
+
+  const remaining = [...byId.values()].sort((a, b) => {
+    if (b.risk !== a.risk) {
+      return b.risk - a.risk;
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  const slotsLeft = Math.max(0, slots - selected.length);
+  const prioritySlots = Math.min(remaining.length, Math.round(slotsLeft * priorityShare));
+  const priorityPicks = remaining.slice(0, prioritySlots);
+  const discoveryPool = remaining.slice(prioritySlots);
+  const discoverySlots = Math.min(discoveryPool.length, slotsLeft - priorityPicks.length);
+  const start = discoveryPool.length > 0 ? rotationOffset % discoveryPool.length : 0;
+  const rotated = [...discoveryPool.slice(start), ...discoveryPool.slice(0, start)];
+  const discoveryPicks = rotated.slice(0, discoverySlots);
+
+  for (const entry of priorityPicks) {
+    selected.push(entry.pet);
+    priorityIds.push(entry.id);
+  }
+  for (const entry of discoveryPicks) {
+    selected.push(entry.pet);
+    discoveryIds.push(entry.id);
+  }
+
+  const coverageDenominator = Math.min(slots, eligible.length);
+  const coverageRatio = coverageDenominator > 0 ? round(selected.length / coverageDenominator, 4) : eligible.length === 0 ? 0 : 1;
+  return { selected, priorityIds, discoveryIds, coverageRatio };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Empathetic plain-language risk copy                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Turn P(wait > 100d) into non-stigmatising frequency wording.
+ * Never emits the word "risk" or a raw percentage.
+ *
+ * @param {number} prob100
+ * @returns {string}
+ */
+export function formatRiskPlainLanguage(prob100) {
+  const p = clamp01(numeric(prob100, 0));
+  const tenths = Math.max(1, Math.min(9, Math.round(p * 10)));
+  const tail = `~${tenths} in 10 similar pets wait past 100 days`;
+  if (p >= 0.45) {
+    return `Needs extra visibility (${tail})`;
+  }
+  if (p >= 0.25) {
+    return `Could use a second look (${tail})`;
+  }
+  return `Likely steady interest (${tail})`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* CSV triage + formula-safe export                                           */
+/* -------------------------------------------------------------------------- */
+
+function parseCsvMatrix(csvText) {
+  const text = String(csvText ?? "").replace(/^\uFEFF/, "");
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (inQuotes) {
+      if (char === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += char;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inQuotes = true;
+    } else if (char === ",") {
+      row.push(field);
+      field = "";
+    } else if (char === "\n" || char === "\r") {
+      if (char === "\r" && text[i + 1] === "\n") {
+        i += 1;
+      }
+      row.push(field);
+      field = "";
+      rows.push(row);
+      row = [];
+    } else {
+      field += char;
+    }
+  }
+  row.push(field);
+  rows.push(row);
+  return rows.filter((cells) => cells.some((cell) => cell.trim().length > 0));
+}
+
+const SPECIES_CODES = Object.freeze({ dog: 1, dogs: 1, puppy: 1, cat: 2, cats: 2, kitten: 2, rabbit: 3, bird: 4 });
+
+function parseSpecies(value) {
+  const key = normalizeLabel(value);
+  if (key.length === 0) {
+    return null;
+  }
+  if (SPECIES_CODES[key] !== undefined) {
+    return SPECIES_CODES[key];
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+const COLUMN_ALIASES = Object.freeze({
+  id: ["id", "petid", "pet id", "ref", "reference"],
+  name: ["name", "petname", "pet name"],
+  Type: ["type", "species"],
+  Age: ["age", "agemonths", "age months"],
+  Breed1: ["breed1", "breed", "primary breed"],
+  Breed2: ["breed2", "secondary breed"],
+  Gender: ["gender", "sex"],
+  Color1: ["color1", "colour1", "color", "colour"],
+  Color2: ["color2", "colour2"],
+  Color3: ["color3", "colour3"],
+  MaturitySize: ["maturitysize", "maturity", "size"],
+  FurLength: ["furLength", "furlength", "fur"],
+  Vaccinated: ["vaccinated"],
+  Dewormed: ["dewormed"],
+  Sterilized: ["sterilized"],
+  Health: ["health"],
+  State: ["state", "negeri"],
+  Description: ["description", "story", "notes"],
+});
+
+function resolveHeaderMap(headerRow) {
+  const indexByKey = {};
+  const normalized = headerRow.map((cell) => normalizeLabel(cell));
+  for (const [key, aliases] of Object.entries(COLUMN_ALIASES)) {
+    const aliasKeys = aliases.map(normalizeLabel);
+    const found = normalized.findIndex((label) => aliasKeys.includes(label));
+    if (found >= 0) {
+      indexByKey[key] = found;
+    }
+  }
+  return indexByKey;
+}
+
+const YES_NO_MAP = Object.freeze({ yes: 1, y: 1, true: 1, no: 2, n: 2, false: 2, unknown: 3 });
+
+function parseCodeField(value) {
+  const key = normalizeLabel(value);
+  if (YES_NO_MAP[key] !== undefined) {
+    return YES_NO_MAP[key];
+  }
+  const parsed = Number(String(value ?? "").trim());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Parse a shelter intake CSV. Quoted commas/newlines are supported; human
+ * breed/colour/species/state names are mapped to numeric codes; malformed
+ * fields produce row-level warnings instead of crashing.
+ *
+ * @param {string} csvText
+ * @returns {{rows: Array<Record<string, any>>, warnings: Array<{row: number, field: string, message: string}>}}
+ */
+export function parseShelterCsv(csvText) {
+  const matrix = parseCsvMatrix(csvText);
+  if (matrix.length === 0) {
+    return { rows: [], warnings: [] };
+  }
+  const header = matrix[0];
+  const headerMap = resolveHeaderMap(header);
+  const warnings = [];
+  const rows = [];
+  for (let r = 1; r < matrix.length; r += 1) {
+    const cells = matrix[r];
+    const rowNumber = r + 1;
+    const cell = (key) => {
+      const index = headerMap[key];
+      return index === undefined ? "" : String(cells[index] ?? "").trim();
+    };
+    const rowWarnings = [];
+    const warn = (field, message) => {
+      rowWarnings.push({ row: rowNumber, field, message });
+      warnings.push({ row: rowNumber, field, message });
+    };
+
+    const rawType = cell("Type");
+    const species = parseSpecies(rawType);
+    if (species === null) {
+      warn("Type", `missing or unknown species "${rawType}"`);
+    }
+    const rawAge = cell("Age");
+    const age = Number(rawAge);
+    if (rawAge === "" || !Number.isFinite(age) || age < 0) {
+      warn("Age", `invalid age "${rawAge}"`);
+    }
+    const rawBreed = cell("Breed1");
+    if (rawBreed === "") {
+      warn("Breed1", "missing breed");
+    }
+    const rawColor = cell("Color1");
+    if (rawColor === "") {
+      warn("Color1", "missing colour");
+    }
+    const rawState = cell("State");
+    if (rawState === "") {
+      warn("State", "missing state");
+    } else if (!findByCatalogId(STATE_CATALOG, rawState) && !findByCatalogName(STATE_CATALOG, rawState)) {
+      warn("State", `unknown state "${rawState}"`);
+    }
+
+    const numericOrZero = (key) => {
+      const raw = cell(key);
+      if (raw === "") {
+        return 0;
+      }
+      const parsed = parseCodeField(raw);
+      if (parsed === null) {
+        warn(key, `invalid number "${raw}"`);
+        return 0;
+      }
+      return parsed;
+    };
+
+    rows.push({
+      id: cell("id") || `ROW-${String(rowNumber).padStart(4, "0")}`,
+      name: cell("name") || cell("id") || "",
+      Type: species ?? 0,
+      Age: Number.isFinite(age) ? age : 0,
+      Breed1: resolveCode(rawBreed, BREED_CATALOG, 0),
+      Breed2: resolveCode(cell("Breed2"), BREED_CATALOG, 0),
+      Gender: numericOrZero("Gender"),
+      Color1: resolveCode(rawColor, COLOR_CATALOG, 0),
+      Color2: resolveCode(cell("Color2"), COLOR_CATALOG, 0),
+      Color3: resolveCode(cell("Color3"), COLOR_CATALOG, 0),
+      MaturitySize: numericOrZero("MaturitySize"),
+      FurLength: numericOrZero("FurLength"),
+      Vaccinated: numericOrZero("Vaccinated"),
+      Dewormed: numericOrZero("Dewormed"),
+      Sterilized: numericOrZero("Sterilized"),
+      Health: numericOrZero("Health"),
+      State: resolveCode(rawState, STATE_CATALOG, 0),
+      Description: cell("Description"),
+      warnings: rowWarnings,
+    });
+  }
+  return { rows, warnings };
+}
+
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+function neutralizeCsvValue(value) {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  let text = typeof value === "object" ? JSON.stringify(value) : String(value);
+  if (FORMULA_PREFIX.test(text)) {
+    text = `'${text}`;
+  }
+  return text;
+}
+
+function quoteCsvValue(text) {
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+/**
+ * Export rows as CSV, neutralising spreadsheet formula injection.
+ *
+ * @param {Array<Record<string, any>>} rows
+ * @param {Array<string|{key: string, label?: string}>} columns
+ * @returns {string}
+ */
+export function exportSafeCsv(rows, columns) {
+  const list = Array.isArray(rows) ? rows : [];
+  const defs = (Array.isArray(columns) ? columns : []).map((column) =>
+    typeof column === "string" ? { key: column, label: column } : { key: column?.key, label: column?.label ?? column?.key },
+  );
+  const resolved =
+    defs.length > 0
+      ? defs
+      : [...new Set(list.flatMap((row) => (row && typeof row === "object" ? Object.keys(row) : [])))].map((key) => ({
+          key,
+          label: key,
+        }));
+  const lines = [];
+  lines.push(resolved.map((column) => quoteCsvValue(neutralizeCsvValue(column.label ?? column.key ?? ""))).join(","));
+  for (const row of list) {
+    lines.push(
+      resolved
+        .map((column) => quoteCsvValue(neutralizeCsvValue(row ? row[column.key] : "")))
+        .join(","),
+    );
+  }
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Local bank statement reconciliation (zero donor PII)                       */
+/* -------------------------------------------------------------------------- */
+
+const SB_REFERENCE = /SB-(\d+)-([A-Z0-9]+)/i;
+
+function parseRmAmount(raw) {
+  if (raw === null || raw === undefined) {
+    return Number.NaN;
+  }
+  const cleaned = String(raw)
+    .replace(/RM/gi, "")
+    .replace(/[,\s]/g, "")
+    .trim();
+  if (cleaned === "") {
+    return Number.NaN;
+  }
+  return Number(cleaned);
+}
+
+/**
+ * Reconcile a local bank/DuitNow statement CSV against `SB-<PETID>-<TAG>`
+ * reference codes. Donor names, account numbers and free-text descriptions
+ * never leave this function: only reference codes, amounts and aggregate
+ * totals are returned.
+ *
+ * @param {string} csvText
+ * @param {Array<{id: string}>|Record<string, any>} [knownPets]
+ * @returns {{confirmedCount: number, confirmedRm: number, unmatchedCount: number, rows: Array<object>, pets: Array<object>, summary: Record<string, any>}}
+ */
+export function reconcileBankStatementCsv(csvText, knownPets = []) {
+  const matrix = parseCsvMatrix(csvText);
+  const knownIds = new Set();
+  if (Array.isArray(knownPets)) {
+    for (const pet of knownPets) {
+      if (pet && pet.id !== undefined && pet.id !== null) {
+        knownIds.add(String(pet.id).toUpperCase());
+      }
+    }
+  } else if (knownPets && typeof knownPets === "object") {
+    for (const key of Object.keys(knownPets)) {
+      knownIds.add(String(key).toUpperCase());
+    }
+  }
+
+  const emptyResult = () => ({
+    confirmedCount: 0,
+    confirmedRm: 0,
+    unmatchedCount: 0,
+    rows: [],
+    pets: [],
+    summary: {
+      confirmedCount: 0,
+      confirmedRm: 0,
+      unmatchedCount: 0,
+      matchedRows: 0,
+      totalRows: 0,
+      currency: "MYR",
+      donorPiiIncluded: false,
+    },
+  });
+  if (matrix.length === 0) {
+    return emptyResult();
+  }
+
+  const normalizedHeader = matrix[0].map((cell) => normalizeLabel(cell));
+  const findColumn = (predicate) => normalizedHeader.findIndex((label) => predicate(label));
+  const refIndex = findColumn((label) => /(^| )(reference|ref|memo|description|note|remark|transaction)/.test(label));
+  const amountIndex = findColumn((label) => /(amount|credit|debit|value|ringgit|rm|myr)/.test(label));
+  const dateIndex = findColumn((label) => /date/.test(label));
+  if (refIndex < 0 || amountIndex < 0) {
+    return emptyResult();
+  }
+
+  const perPet = new Map();
+  const rows = [];
+  let confirmedCount = 0;
+  let confirmedRm = 0;
+  let unmatchedCount = 0;
+
+  for (let r = 1; r < matrix.length; r += 1) {
+    const cells = matrix[r];
+    const rawRef = String(cells[refIndex] ?? "");
+    const rawAmount = cells[amountIndex];
+    const rawDate = dateIndex >= 0 ? String(cells[dateIndex] ?? "").trim() : "";
+    const amountRm = parseRmAmount(rawAmount);
+    const amount = Number.isFinite(amountRm) ? round(amountRm, 2) : 0;
+    const match = SB_REFERENCE.exec(rawRef);
+    const petId = match ? `SB-${match[1].padStart(4, "0")}` : null;
+    const tag = match ? match[2].toUpperCase() : null;
+    const known = petId !== null && (knownIds.size === 0 || knownIds.has(petId.toUpperCase()));
+
+    if (petId === null || !Number.isFinite(amountRm)) {
+      unmatchedCount += 1;
+      rows.push({
+        date: rawDate,
+        reference: petId ?? null,
+        tag,
+        petId,
+        amountRm: amount,
+        matched: false,
+        reason: petId === null ? "missing_reference_code" : "invalid_amount",
+      });
+      continue;
+    }
+
+    const entry = perPet.get(petId) ?? {
+      petId,
+      confirmedCount: 0,
+      confirmedRm: 0,
+      unmatchedCount: 0,
+      known,
+    };
+    if (known) {
+      confirmedCount += 1;
+      confirmedRm += amount;
+      entry.confirmedCount += 1;
+      entry.confirmedRm += amount;
+    } else {
+      unmatchedCount += 1;
+      entry.unmatchedCount += 1;
+    }
+    perPet.set(petId, entry);
+    rows.push({
+      date: rawDate,
+      reference: petId,
+      tag,
+      petId,
+      amountRm: amount,
+      matched: known,
+      reason: known ? null : "unknown_pet",
+    });
+  }
+
+  const pets = [...perPet.values()]
+    .map((entry) => ({
+      petId: entry.petId,
+      known: entry.known,
+      confirmedCount: entry.confirmedCount,
+      confirmedRm: round(entry.confirmedRm, 2),
+      unmatchedCount: entry.unmatchedCount,
+    }))
+    .sort((a, b) => (a.petId < b.petId ? -1 : a.petId > b.petId ? 1 : 0));
+
+  const result = {
+    confirmedCount,
+    confirmedRm: round(confirmedRm, 2),
+    unmatchedCount,
+    rows,
+    pets,
+    summary: {
+      confirmedCount,
+      confirmedRm: round(confirmedRm, 2),
+      unmatchedCount,
+      matchedRows: confirmedCount,
+      totalRows: rows.length,
+      petCount: pets.length,
+      currency: "MYR",
+      donorPiiIncluded: false,
+    },
+  };
+  return result;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Safe #card= fragment encoding                                              */
+/* -------------------------------------------------------------------------- */
+
+const CARD_ALLOWED_FIELDS = Object.freeze([
+  "name",
+  "species",
+  "breed",
+  "ageMonths",
+  "state",
+  "story",
+  "careGoalRm",
+  "carePurpose",
+  "refCode",
+  "wait100d",
+]);
+
+const CARD_FORBIDDEN_FIELDS = Object.freeze([
+  "paymentUrl",
+  "donateUrl",
+  "qrUrl",
+  "iban",
+  "accountNumber",
+  "bankAccount",
+  "walletAddress",
+  "checkoutUrl",
+]);
+
+const UNSAFE_URL_PATTERN = /(https?:\/\/|javascript:|data:|vbscript:)/i;
+
+function sanitizeCardFields(input) {
+  const source = input && typeof input === "object" ? input : {};
+  const safe = {};
+  for (const field of CARD_ALLOWED_FIELDS) {
+    if (!(field in source) || source[field] === undefined || source[field] === null) {
+      continue;
+    }
+    const value = source[field];
+    if (typeof value === "number") {
+      if (Number.isFinite(value)) {
+        safe[field] = value;
+      }
+      continue;
+    }
+    const text = String(value);
+    if (UNSAFE_URL_PATTERN.test(text)) {
+      continue;
+    }
+    safe[field] = text.slice(0, 1200);
+  }
+  for (const forbidden of CARD_FORBIDDEN_FIELDS) {
+    delete safe[forbidden];
+  }
+  return safe;
+}
+
+function encodeBase64Url(text) {
+  let base64;
+  if (typeof Buffer !== "undefined") {
+    base64 = Buffer.from(text, "utf8").toString("base64");
+  } else {
+    const bytes = new TextEncoder().encode(text);
+    let binary = "";
+    for (const byte of bytes) {
+      binary += String.fromCharCode(byte);
+    }
+    base64 = btoa(binary);
+  }
+  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeBase64Url(value) {
+  const normalized = String(value).replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(padded, "base64").toString("utf8");
+  }
+  const binary = atob(padded);
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * Encode display-only pet card fields into a URL-safe base64 fragment body.
+ * Payment destinations are never encoded.
+ *
+ * @param {Record<string, any>} card
+ * @returns {string}
+ */
+export function encodeCardHash(card) {
+  const safe = sanitizeCardFields(card);
+  return encodeBase64Url(JSON.stringify(safe));
+}
+
+/**
+ * Decode an untrusted `#card=` fragment into safe display-only fields.
+ * Any payment URL, bank destination or http(s) value is stripped.
+ *
+ * @param {string} hashStr
+ * @returns {Record<string, any>|null}
+ */
+export function decodeCardHash(hashStr) {
+  if (typeof hashStr !== "string" || hashStr.trim().length === 0) {
+    return null;
+  }
+  let payload = hashStr.trim();
+  const cardIndex = payload.indexOf("card=");
+  if (cardIndex >= 0) {
+    payload = payload.slice(cardIndex + 5);
+  }
+  payload = payload.split("&")[0];
+  if (payload.length === 0) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(decodeBase64Url(payload));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    return sanitizeCardFields(parsed);
+  } catch {
+    return null;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Monthly reminder .ics export                                               */
+/* -------------------------------------------------------------------------- */
+
+function icsEscape(value) {
+  return String(value ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/\r?\n/g, "\\n")
+    .replace(/,/g, "\\,")
+    .replace(/;/g, "\\;");
+}
+
+function icsFold(line) {
+  const limit = 75;
+  if (line.length <= limit) {
+    return line;
+  }
+  const parts = [];
+  let rest = line;
+  parts.push(rest.slice(0, limit));
+  rest = rest.slice(limit);
+  while (rest.length > 0) {
+    parts.push(` ${rest.slice(0, limit - 1)}`);
+    rest = rest.slice(limit - 1);
+  }
+  return parts.join("\r\n");
+}
+
+function icsDateTime(date) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+}
+
+/**
+ * Build an RFC-5545 monthly check-in reminder for a shelter pet.
+ *
+ * @param {{id?: string, name?: string, carePurpose?: string, careGoalRm?: number}} pet
+ * @param {string} [shelterName]
+ * @param {string} [campaignUrl]
+ * @returns {string}
+ */
+export function buildMonthlyReminderIcs(pet, shelterName = "", campaignUrl = "") {
+  const petName = pet?.name || pet?.id || "this pet";
+  const petId = pet?.id || "pet";
+  const now = new Date();
+  const dtstamp = icsDateTime(now);
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 9, 0, 0));
+  const goal = pet?.careGoalRm !== undefined ? ` Care goal: RM ${numeric(pet.careGoalRm, 0)}.` : "";
+  const purpose = pet?.carePurpose ? ` Purpose: ${pet.carePurpose}.` : "";
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//ShelterBoost Zero-Cost//Monthly Reminder//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:${icsEscape(`${petId}-monthly-reminder@shelterboost.local`)}`,
+    `DTSTAMP:${dtstamp}`,
+    `DTSTART:${icsDateTime(start)}`,
+    "DURATION:PT15M",
+    `SUMMARY:${icsEscape(`Check in on ${petName}${shelterName ? ` at ${shelterName}` : ""}`)}`,
+    `DESCRIPTION:${icsEscape(`Monthly ShelterBoost check-in for ${petName} (${petId}).${goal}${purpose}`)}`,
+    "RRULE:FREQ=MONTHLY;COUNT=6",
+    campaignUrl ? `URL:${icsEscape(campaignUrl)}` : null,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].filter(Boolean);
+  return `${lines.map(icsFold).join("\r\n")}\r\n`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Cover photo picker                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Compare 1-5 scored cover photo candidates for one pet.
+ *
+ * @param {Array<number|{pawpularity?: number, score?: number, label?: string}>} candidates
+ * @param {number} [tieThreshold=1.5]
+ * @returns {{winnerIndex: number, tooCloseToCall: boolean, gap: number, summary: string}}
+ */
+export function evaluateCoverCandidates(candidates, tieThreshold = 1.5) {
+  if (!Array.isArray(candidates)) {
+    throw new TypeError("evaluateCoverCandidates requires an array of scored candidates");
+  }
+  const threshold = Math.max(0, numeric(tieThreshold, 1.5));
+  if (candidates.length === 0) {
+    return { winnerIndex: -1, tooCloseToCall: true, gap: 0, summary: "No photo candidates supplied" };
+  }
+  const scored = candidates.map((candidate, index) => {
+    const raw = typeof candidate === "number" ? candidate : candidate?.pawpularity ?? candidate?.score;
+    const value = numeric(raw, 0);
+    const label = typeof candidate === "object" && candidate?.label ? String(candidate.label) : `Photo ${index + 1}`;
+    return { index, value, label };
+  });
+  const sorted = [...scored].sort((a, b) => {
+    if (b.value !== a.value) {
+      return b.value - a.value;
+    }
+    return a.index - b.index;
+  });
+  const winner = sorted[0];
+  const runnerUp = sorted[1] ?? null;
+  const gap = runnerUp ? round(winner.value - runnerUp.value, 4) : round(winner.value, 4);
+  const tooCloseToCall = Boolean(runnerUp) && gap < threshold;
+  const summary = tooCloseToCall
+    ? `Too close to call: ${winner.label} leads ${runnerUp.label} by ${gap.toFixed(1)} pts (< ${threshold} pt noise floor)`
+    : runnerUp
+      ? `${winner.label} is the clear cover pick (+${gap.toFixed(1)} pts vs ${runnerUp.label})`
+      : `${winner.label} is the only candidate (${winner.value.toFixed(1)} pts)`;
+  return {
+    winnerIndex: winner.index,
+    tooCloseToCall,
+    gap,
+    summary,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Honest budget deployment economics                                         */
+/* -------------------------------------------------------------------------- */
+
+const BUDGET_DEFAULTS = Object.freeze({
+  activeUsers: 1000,
+  handoffRate: 0.08,
+  completionRate: 0.25,
+  avgGiftRm: 20,
+  processingFeePct: 2.5,
+  staffMinutesPerWeek: 30,
+  hourlyRateRm: 22,
+  modelTransferMb: 3.90,
+  cachedReturnShare: 0.6,
+});
+
+/**
+ * Full, honest unit economics for a shelter pilot deployment.
+ *
+ * @param {Partial<typeof BUDGET_DEFAULTS>} [inputs]
+ * @returns {Record<string, any>}
+ */
+export function computeBudgetEconomics(inputs = {}) {
+  const cfg = { ...BUDGET_DEFAULTS, ...(inputs || {}) };
+  const activeUsers = Math.max(0, numeric(cfg.activeUsers, 0));
+  const handoffRate = clamp01(numeric(cfg.handoffRate, 0));
+  const completionRate = clamp01(numeric(cfg.completionRate, 0));
+  const avgGiftRm = Math.max(0, numeric(cfg.avgGiftRm, 0));
+  const processingFeePct = Math.max(0, numeric(cfg.processingFeePct, 0));
+  const staffMinutesPerWeek = Math.max(0, numeric(cfg.staffMinutesPerWeek, 0));
+  const hourlyRateRm = Math.max(0, numeric(cfg.hourlyRateRm, 0));
+  const modelTransferMb = Math.max(0, numeric(cfg.modelTransferMb, 3.9));
+  const cachedReturnShare = clamp01(numeric(cfg.cachedReturnShare, 0));
+
+  const handoffs = round(activeUsers * handoffRate, 2);
+  const completedGifts = round(handoffs * completionRate, 2);
+  const grossGiftRm = round(completedGifts * avgGiftRm, 2);
+  const processingFeeRm = round(grossGiftRm * (processingFeePct / 100), 2);
+  const netAfterFeesRm = round(grossGiftRm - processingFeeRm, 2);
+  const staffMinutesMonthly = round((staffMinutesPerWeek * 52) / 12, 2);
+  const staffLaborRm = round((staffMinutesMonthly / 60) * hourlyRateRm, 2);
+  const netShelterProceedsRm = round(netAfterFeesRm - staffLaborRm, 2);
+
+  const newVisitorShare = 1 - cachedReturnShare;
+  const newVisitors = activeUsers * newVisitorShare;
+  const transferGb = round((newVisitors * modelTransferMb) / 1024, 4);
+  const githubPagesAllowanceGb = 100;
+  const hosting = {
+    githubPagesGbPerMonth: githubPagesAllowanceGb,
+    cloudflarePagesUnlimited: true,
+    transferGbPerNewVisitor: round(modelTransferMb / 1024, 6),
+    transferGbPerMonth: transferGb,
+    withinGitHubPagesAllowance: transferGb <= githubPagesAllowanceGb,
+    monthlyHostingUsd: 0,
+  };
+
+  const requestsPerMonth = activeUsers;
+  const hostedApiPerRequestUsd = 0.0004;
+  const hostedApiMonthlyUsd = round(requestsPerMonth * hostedApiPerRequestUsd, 2);
+  const hostedApiComparison = {
+    localMonthlyUsd: 0,
+    selfHostedMonthlyUsd: 0,
+    hostedApiPerRequestUsd,
+    hostedApiMonthlyUsd,
+    savingsUsd: hostedApiMonthlyUsd,
+    note: "Shipped int8 ONNX runs on-device in WebAssembly; no server GPU or hosted API is called.",
+  };
+
+  const zeroDonation = {
+    label: "Zero-Donation",
+    grossGiftRm: 0,
+    processingFeeRm: 0,
+    netAfterFeesRm: 0,
+    staffLaborRm,
+    netShelterProceedsRm: round(0 - staffLaborRm, 2),
+    note: "Even with zero gifts the tool still scores listings and pairs spotlight pets; only optional staff time is spent.",
+  };
+
+  return {
+    inputs: {
+      activeUsers,
+      handoffRate,
+      completionRate,
+      avgGiftRm,
+      processingFeePct,
+      staffMinutesPerWeek,
+      hourlyRateRm,
+      modelTransferMb,
+      cachedReturnShare,
+    },
+    funnel: { activeUsers, handoffs, completedGifts },
+    revenue: {
+      grossGiftRm,
+      processingFeePct,
+      processingFeeRm,
+      netAfterFeesRm,
+    },
+    costs: {
+      staffMinutesMonthly,
+      staffMinutesPerWeek,
+      staffLaborRm,
+      hourlyRateRm,
+      monthlyHostingUsd: 0,
+      processingFeeRm,
+    },
+    netShelterProceedsRm,
+    hosting,
+    hostedApiComparison,
+    zeroDonation,
+  };
 }

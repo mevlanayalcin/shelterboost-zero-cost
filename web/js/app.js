@@ -1,54 +1,119 @@
 /**
- * ShelterBoost Zero-Cost — UI layer.
+ * ShelterBoost Zero-Cost — v2.0 UI layer.
  *
- * Loads `models/shelterboost_meta.json` plus the int8 adoption student and, only
- * when the metadata enables it, the int8 Pawpularity vision student. The photo
- * score falls back to the browser-side composition heuristic otherwise (that is
- * the shipped default while the vision student is gated). If onnxruntime-web
- * cannot load (offline, CDN blocked), every prediction degrades to the pure-JS
- * ridge/logistic coefficients shipped in the metadata and the header badge
- * switches to "Offline Fallback".
+ * Tab 1 (Lend Your Spotlight) boots in Fast Mode using precomputed int8 photo
+ * scores so the donor experience loads quickly. The 3.89 MB MobileNetV3-Small
+ * int8 vision ONNX model is lazy-loaded only when the user opens Tab 2,
+ * uploads a photo, or presses Run Live Vision ONNX. If onnxruntime-web cannot
+ * load (offline, CDN blocked), predictions degrade to the pure-JS coefficients
+ * shipped in the metadata and the header badge switches to "Offline Fallback".
  *
- * No network calls other than the ONNX runtime CDN and the local model files.
+ * No network calls other than the ONNX runtime CDN and local static files.
  */
 
 import {
   AntiAbuseLedger,
+  BREED_CATALOG,
+  COLOR_CATALOG,
   COMPOSITION_HEURISTIC_LABEL,
   LEAK_BLOCKLIST,
   PHASH_HAMMING_THRESHOLD,
+  STATE_CATALOG,
+  allocateFairSpotlight,
   allocateSponsorBudget,
-  blendTabularAndVisualRisk,
-  computeCostModel,
+  buildMonthlyReminderIcs,
+  computeBudgetEconomics,
   computeCounterfactualTips,
   computeDctPhash,
+  decodeCardHash,
   describeText,
+  encodeCardHash,
+  evaluateCoverCandidates,
+  exportSafeCsv,
   extractFeaturesFromListing,
   extractImageMetricsFromRgba,
   extractPawFeaturesFromListing,
+  formatRiskPlainLanguage,
+  fuseCalibratedRisks,
   gray64FromRgba,
+  parseShelterCsv,
+  reconcileBankStatementCsv,
   resolvePawpularitySource,
   rgbaToNchwFloat32,
   summariseAdoptionPrediction,
 } from "./shelterboost-core.js";
 
+import {
+  applyConservativeAutoEnhance,
+  renderKeepsakeCard,
+  renderShelterSponsorCard,
+} from "./keepsake-canvas.js";
+
 const META_URL = "models/shelterboost_meta.json";
 const DEMO_URL = "data/demo_listings.json";
 const ORT_CDN_ROOT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-const ADOPTION_ONNX = "models/shelterboost_adoption_int8.onnx";
 const PAW_ONNX_NAME = "shelterboost_pawpularity_int8.onnx";
-const MAX_CANVAS_EDGE = 160;
+const SAMPLE_PET_URL = "assets/demo/sample_personal_pet.webp";
+const SAMPLE_DIM_URL = "assets/demo/sample_dim_intake.webp";
+const USD_RATE = 4.45;
+const MAX_CANVAS_EDGE = 1024;
+const COVER_MAX = 3;
+const NOISE_FLOOR_PAW = 1.5;
 
 const state = {
   meta: null,
-  engine: { mode: "loading", adoption: null, paw: null, reason: "" },
+  currency: "RM",
+  engine: {
+    mode: "loading",
+    ortReady: false,
+    adoption: null,
+    paw: null,
+    pawState: "idle",
+    pawPromise: null,
+    reason: "",
+  },
   listings: [],
   scored: [],
   allocation: null,
+  selectedSupport: null,
+  supportClicks: 0,
   ledger: createLedger(),
   sessionId: createSessionId(),
-  imageHashes: [],
   trustClock: Date.now(),
+  imageHashes: [],
+  keepsake: {
+    ownerPhoto: null,
+    ownerImg: null,
+    shelterPet: null,
+    shelterImg: null,
+    template: "passing-spotlight",
+    format: "portrait",
+    result: null,
+  },
+  studio: {
+    species: "Dog",
+    breed1: 307,
+    breed2: 0,
+    color1: 2,
+    candidates: [],
+    winnerIndex: -1,
+    enhancedCanvas: null,
+    enhancedDataUrl: null,
+    evaluating: false,
+  },
+  batch: {
+    rows: [],
+    warnings: [],
+    scored: [],
+    spotlight: null,
+    pinned: new Set(),
+    excluded: new Set(),
+    publishId: null,
+    rotationOffset: 0,
+  },
+  bank: {
+    result: null,
+  },
 };
 
 /* -------------------------------------------------------------------------- */
@@ -56,28 +121,63 @@ const state = {
 /* -------------------------------------------------------------------------- */
 
 document.addEventListener("DOMContentLoaded", () => {
+  registerServiceWorker();
   bindTabs();
-  bindForms();
+  bindCurrency();
+  bindKeepsake();
+  bindViewToggle();
+  bindSupportDialog();
+  bindStudio();
+  bindBatch();
+  bindBank();
   bindTrustButtons();
+  bindBudget();
   init().catch((error) => fail(error));
 });
 
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) {
+    return;
+  }
+  const protocol = globalThis.location?.protocol ?? "";
+  if (protocol !== "http:" && protocol !== "https:") {
+    return;
+  }
+  try {
+    navigator.serviceWorker.register("./sw.js").catch(() => undefined);
+  } catch {
+    /* service worker registration is a progressive enhancement */
+  }
+}
+
 async function init() {
   await loadMeta();
-  await initEngine();
+  populateCatalogs();
+  bindDescriptionAudit();
   await loadListings();
+  await initEngine();
   await scoreListings();
+  await pairKeepsakeShelter();
+  renderGallery();
   renderQueue();
-  renderCosts();
   renderTrust();
+  renderCosts();
+  renderBudget();
+  renderCaptureChart();
+  renderThreatDefaults();
   setEngineBadge();
   document.getElementById("diagnostic-status").textContent = "";
+  await maybeLoadHashCard();
+  await previewSampleKeepsake();
+  globalThis.addEventListener("hashchange", () => {
+    maybeLoadHashCard().catch(() => undefined);
+  });
 }
 
 function fail(error) {
   const message =
     error instanceof Error ? error.message : "unknown error while loading the ShelterBoost models";
-  for (const id of ["queue-status", "diagnostic-status", "trust-status"]) {
+  for (const id of ["queue-status", "diagnostic-status", "trust-status", "bank-status"]) {
     const node = document.getElementById(id);
     if (node) {
       node.textContent = `${message} Run "bash verify.sh" to generate models/ and web/models/.`;
@@ -128,15 +228,24 @@ async function loadListings() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Engine                                                                      */
+/* Engine (fast mode -> lazy vision ONNX)                                      */
 /* -------------------------------------------------------------------------- */
 
 async function initEngine() {
   const ort = globalThis.ort;
   if (!ort || typeof ort.InferenceSession?.create !== "function") {
-    state.engine = { mode: "fallback", adoption: null, paw: null, reason: "onnxruntime-web CDN unavailable" };
+    state.engine = {
+      mode: "fallback",
+      ortReady: false,
+      adoption: null,
+      paw: null,
+      pawState: "unavailable",
+      pawPromise: null,
+      reason: "onnxruntime-web CDN unavailable",
+    };
     return;
   }
+  state.engine.ortReady = true;
   try {
     if (ort.env?.wasm) {
       ort.env.wasm.wasmPaths = ORT_CDN_ROOT;
@@ -144,28 +253,83 @@ async function initEngine() {
     const options = { executionProviders: ["wasm"], graphOptimizationLevel: "all" };
     const adoptionPath = `models/${state.meta.adoption_student?.onnx ?? "shelterboost_adoption_int8.onnx"}`;
     const adoption = await ort.InferenceSession.create(adoptionPath, options);
-    let paw = null;
-    let pawReason = "pawpularity_onnx_enabled is false or missing";
+    state.engine.mode = "onnx";
+    state.engine.adoption = adoption;
+    state.engine.reason = "int8 adoption ONNX via WebAssembly; vision lazy-loads in Shelter Studio";
+  } catch (error) {
+    state.engine = {
+      mode: "fallback",
+      ortReady: true,
+      adoption: null,
+      paw: null,
+      pawState: "idle",
+      pawPromise: null,
+      reason: error instanceof Error ? error.message : "ONNX session creation failed",
+    };
+  }
+}
+
+async function ensureVisionSession() {
+  if (state.engine.pawState === "ready" && state.engine.paw) {
+    return state.engine.paw;
+  }
+  if (state.engine.pawState === "unavailable") {
+    return null;
+  }
+  if (state.engine.pawPromise) {
+    return state.engine.pawPromise;
+  }
+  state.engine.pawState = "loading";
+  state.engine.pawPromise = loadVisionSession();
+  try {
+    return await state.engine.pawPromise;
+  } finally {
+    state.engine.pawPromise = null;
+  }
+}
+
+async function loadVisionSession() {
+  const ort = globalThis.ort;
+  if (!state.engine.ortReady || !ort || typeof ort.InferenceSession?.create !== "function") {
+    state.engine.pawState = "unavailable";
+    state.engine.reason = "onnxruntime-web CDN unavailable";
+    setEngineBadge();
+    return null;
+  }
+  const options = { executionProviders: ["wasm"], graphOptimizationLevel: "all" };
+  let paw = null;
+  let pawReason = "pawpularity vision student unavailable; composition fallback in use";
+  try {
+    if (ort.env?.wasm) {
+      ort.env.wasm.wasmPaths = ORT_CDN_ROOT;
+    }
     if (resolvePawpularitySource(state.meta, { onnxAvailable: true }) === "vision-onnx") {
       const pawPath = `models/${state.meta.pawpularity_student.onnx ?? PAW_ONNX_NAME}`;
       try {
         paw = await ort.InferenceSession.create(pawPath, options);
-        pawReason = "int8 vision student loaded";
+        pawReason = "int8 vision student loaded (3.89 MB)";
       } catch (error) {
         pawReason = `vision student unavailable (${
           error instanceof Error ? error.message : "ONNX session creation failed"
         }); composition heuristic in use`;
       }
     }
-    state.engine = { mode: "onnx", adoption, paw, reason: `int8 ONNX via WebAssembly; ${pawReason}` };
   } catch (error) {
-    state.engine = {
-      mode: "fallback",
-      adoption: null,
-      paw: null,
-      reason: error instanceof Error ? error.message : "ONNX session creation failed",
-    };
+    pawReason = error instanceof Error ? error.message : "ONNX session creation failed";
   }
+  state.engine.paw = paw;
+  state.engine.pawState = paw ? "ready" : "unavailable";
+  state.engine.reason = pawReason;
+  setEngineBadge();
+  return paw;
+}
+
+function visionAvailable() {
+  return (
+    resolvePawpularitySource(state.meta, {
+      onnxAvailable: state.engine.ortReady && Boolean(state.engine.paw),
+    }) === "vision-onnx"
+  );
 }
 
 function setEngineBadge(forcedState, detail) {
@@ -174,14 +338,21 @@ function setEngineBadge(forcedState, detail) {
   if (!badge) {
     return;
   }
-  const label =
-    forcedState === "unavailable"
-      ? "Models unavailable"
-      : state.engine.mode === "onnx"
-        ? "WASM ONNX"
-        : "Offline Fallback";
-  const status =
-    forcedState === "unavailable" ? "unavailable" : state.engine.mode === "onnx" ? "onnx" : "fallback";
+  let label;
+  let status;
+  if (forcedState === "unavailable") {
+    label = "Models unavailable";
+    status = "unavailable";
+  } else if (state.engine.paw && visionAvailable()) {
+    label = "WASM ONNX Active (3.90 MB)";
+    status = "onnx";
+  } else if (!state.engine.ortReady || state.engine.mode === "fallback") {
+    label = "Offline Fallback";
+    status = "fallback";
+  } else {
+    label = "Fast Mode · Precomputed int8";
+    status = "precomputed";
+  }
   badge.textContent = label;
   badge.dataset.state = status;
   badge.title = detail || state.engine.reason || "";
@@ -189,14 +360,22 @@ function setEngineBadge(forcedState, detail) {
     footer.textContent =
       forcedState === "unavailable"
         ? "models unavailable"
-        : state.engine.mode === "onnx"
-          ? "int8 ONNX in WebAssembly"
-          : "offline calibrated fallback";
+        : state.engine.paw && visionAvailable()
+          ? "WASM ONNX active · 3.90 MB int8"
+          : state.engine.mode === "onnx"
+            ? "Fast Mode · Precomputed int8"
+            : "Offline Fallback · calibrated JS coefficients";
+  }
+  const badgeExtra = document.getElementById("vision-ready-note");
+  if (badgeExtra) {
+    badgeExtra.textContent = visionAvailable()
+      ? "WASM ONNX"
+      : COMPOSITION_HEURISTIC_LABEL;
   }
 }
 
 async function predictAdoptionRaw(tensor) {
-  if (state.engine.mode === "onnx") {
+  if (state.engine.mode === "onnx" && state.engine.adoption) {
     const ort = globalThis.ort;
     const input = new ort.Tensor("float32", tensor, [1, tensor.length]);
     const feeds = { [state.engine.adoption.inputNames[0]]: input };
@@ -211,33 +390,42 @@ async function predictAdoptionRaw(tensor) {
   return clip(dot(linear.coef, tensor) + Number(linear.intercept ?? 0), 0, 4);
 }
 
-async function predictPawpularityRaw(tensor, visionTensor224 = null) {
+async function runVisionModel(visionTensor224) {
   if (
-    state.engine.mode === "onnx" &&
     state.engine.paw &&
+    visionAvailable() &&
     visionTensor224 instanceof Float32Array &&
     visionTensor224.length === 3 * 224 * 224
   ) {
     const ort = globalThis.ort;
+    const started = performance.now();
     const input = new ort.Tensor("float32", visionTensor224, [1, 3, 224, 224]);
     const feeds = { [state.engine.paw.inputNames[0]]: input };
     const results = await state.engine.paw.run(feeds);
+    const elapsedMs = performance.now() - started;
     const output = results[state.engine.paw.outputNames[0]];
     const vals = Array.from(output.data);
     return {
       pawpularity: clip(Number(vals[0]), 1, 100),
       visualWaitRisk: vals.length > 1 ? clip(Number(vals[1]), 0, 1) : null,
       usedVisionOnnx: true,
+      latencyMs: elapsedMs,
     };
   }
+  return null;
+}
+
+function pawFallbackFromMetrics(metrics) {
+  const tensor = extractPawFeaturesFromListing({ photo_metrics: metrics }, state.meta);
   const linear = state.meta.js_fallback?.pawpularity_linear;
   if (!linear || !Array.isArray(linear.coef)) {
-    return { pawpularity: 50, visualWaitRisk: null, usedVisionOnnx: false };
+    return { pawpularity: 50, visualWaitRisk: null, usedVisionOnnx: false, latencyMs: 0 };
   }
   return {
     pawpularity: clip(dot(linear.coef, tensor) + Number(linear.intercept ?? 0), 1, 100),
     visualWaitRisk: null,
     usedVisionOnnx: false,
+    latencyMs: 0,
   };
 }
 
@@ -255,8 +443,174 @@ function clip(value, low, high) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Tabs                                                                        */
+/* Calibrated risk helpers                                                     */
 /* -------------------------------------------------------------------------- */
+
+function logit(probability) {
+  const p = Math.min(0.999, Math.max(0.001, probability));
+  return Math.log(p / (1 - p));
+}
+
+function sigmoid(value) {
+  return 1 / (1 + Math.exp(-value));
+}
+
+function deriveRisk100(risk30) {
+  const registry = state.meta?.target_registry ?? {};
+  const prev100 = Number(registry.long_wait_100?.prevalence ?? 0.279931);
+  const prev30 = Number(registry.long_wait_30?.prevalence ?? 0.497299);
+  const shift = logit(prev100) - logit(prev30);
+  return clip(sigmoid(logit(risk30) + shift), 0.001, risk30);
+}
+
+function fuseForListing(risk30, visualRisk, hasPhoto) {
+  const risk100 = deriveRisk100(risk30);
+  return fuseCalibratedRisks(risk100, risk30, visualRisk, hasPhoto, state.meta.calibrated_fusion);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Formatting                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function formatMoney(rmValue) {
+  const rm = Number(rmValue);
+  if (!Number.isFinite(rm)) {
+    return state.currency === "USD" ? "$0.00" : "RM 0";
+  }
+  if (state.currency === "USD") {
+    return `$${(rm / USD_RATE).toFixed(2)}`;
+  }
+  return Number.isInteger(rm) ? `RM ${rm.toFixed(0)}` : `RM ${rm.toFixed(2)}`;
+}
+
+function formatUsd(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) {
+    return "$0.00";
+  }
+  return amount.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+}
+
+function setStatus(id, message, tone) {
+  const node = document.getElementById(id);
+  if (!node) {
+    return;
+  }
+  node.textContent = message;
+  if (tone) {
+    node.dataset.tone = tone;
+  } else {
+    delete node.dataset.tone;
+  }
+}
+
+async function copyText(text, statusId, okMessage) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+      setStatus(statusId, okMessage, "ok");
+      return true;
+    }
+  } catch {
+    /* fall through to legacy copy */
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    const ok = typeof document.execCommand === "function" ? document.execCommand("copy") : false;
+    area.remove();
+    setStatus(statusId, ok ? okMessage : "Copy was blocked by the browser.", ok ? "ok" : "error");
+    return ok;
+  } catch {
+    setStatus(statusId, "Copy was blocked by the browser.", "error");
+    return false;
+  }
+}
+
+function downloadBlob(filename, blob) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  globalThis.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function downloadDataUrl(filename, dataUrl) {
+  const anchor = document.createElement("a");
+  anchor.href = dataUrl;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
+function loadImageUrl(url) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.decoding = "async";
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error(`could not load image ${url}`));
+    image.src = url;
+  });
+}
+
+function loadImageFile(file) {
+  if (typeof createImageBitmap === "function") {
+    return createImageBitmap(file);
+  }
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("the browser could not decode that image"));
+    };
+    image.src = url;
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Currency + tabs                                                             */
+/* -------------------------------------------------------------------------- */
+
+function bindCurrency() {
+  const rm = document.getElementById("currency-rm");
+  const usd = document.getElementById("currency-usd");
+  if (!rm || !usd) {
+    return;
+  }
+  rm.addEventListener("click", () => setCurrency("RM"));
+  usd.addEventListener("click", () => setCurrency("USD"));
+}
+
+function setCurrency(code) {
+  state.currency = code === "USD" ? "USD" : "RM";
+  const rm = document.getElementById("currency-rm");
+  const usd = document.getElementById("currency-usd");
+  if (rm && usd) {
+    rm.setAttribute("aria-pressed", state.currency === "RM" ? "true" : "false");
+    usd.setAttribute("aria-pressed", state.currency === "USD" ? "true" : "false");
+  }
+  renderGallery();
+  renderQueue();
+  renderBudget();
+  renderKeepsake();
+  if (state.selectedSupport) {
+    renderSupportDialog(state.selectedSupport);
+  }
+}
 
 function bindTabs() {
   const tablist = document.querySelector('[role="tablist"]');
@@ -288,6 +642,10 @@ function bindTabs() {
 }
 
 function activateTab(tab, tabs) {
+  const heroIntro = document.getElementById("hero-intro");
+  if (heroIntro) {
+    heroIntro.hidden = tab.id !== "tab-queue";
+  }
   for (const candidate of tabs) {
     const selected = candidate === tab;
     candidate.setAttribute("aria-selected", selected ? "true" : "false");
@@ -297,11 +655,452 @@ function activateTab(tab, tabs) {
       panel.hidden = !selected;
     }
   }
+  if (tab.id === "tab-diagnostic") {
+    ensureVisionSession()
+      .then(() => {
+        if (state.studio.candidates.length > 0) {
+          refreshCandidatesWithVision().catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
+  }
+  if (tab.id === "tab-costs") {
+    renderCaptureChart();
+  }
 }
 
 /* -------------------------------------------------------------------------- */
-/* Queue                                                                      */
+/* Tab 1 — Keepsake Studio                                                     */
 /* -------------------------------------------------------------------------- */
+
+function bindKeepsake() {
+  const form = document.getElementById("keepsake-form");
+  if (form) {
+    form.addEventListener("submit", (event) => event.preventDefault());
+  }
+  const photoInput = document.getElementById("keepsake-photo");
+  if (photoInput) {
+    photoInput.addEventListener("change", () => {
+      const file = photoInput.files?.[0];
+      if (file) {
+        handleKeepsakePhoto(file).catch((error) =>
+          setStatus("keepsake-status", `Could not read that photo: ${error.message}`, "error"),
+        );
+      }
+    });
+  }
+  const sample = document.getElementById("keepsake-sample");
+  if (sample) {
+    sample.addEventListener("click", () => {
+      loadSampleKeepsakePhoto().catch((error) =>
+        setStatus("keepsake-status", `Could not load sample photo: ${error.message}`, "error"),
+      );
+    });
+  }
+  const name = document.getElementById("keepsake-name");
+  if (name) {
+    name.addEventListener("input", () => renderKeepsake());
+  }
+  const memory = document.getElementById("keepsake-memory");
+  if (memory) {
+    memory.addEventListener("input", () => {
+      const counter = document.getElementById("keepsake-memory-count");
+      if (counter) {
+        counter.textContent = String(memory.value.length);
+      }
+      renderKeepsake();
+    });
+  }
+  const template = document.getElementById("keepsake-template");
+  if (template) {
+    template.addEventListener("change", () => {
+      state.keepsake.template = template.value;
+      renderKeepsake();
+    });
+  }
+  const format = document.getElementById("keepsake-format");
+  if (format) {
+    format.addEventListener("change", () => {
+      state.keepsake.format = format.value === "square" ? "square" : "portrait";
+      renderKeepsake();
+    });
+  }
+  const download = document.getElementById("keepsake-download");
+  if (download) {
+    download.addEventListener("click", () => {
+      const result = renderKeepsake();
+      if (result) {
+        const suffix = result.format === "square" ? "1080x1080" : "1080x1350";
+        downloadDataUrl(`shelterboost-keepsake-${suffix}.png`, result.dataUrl);
+        setStatus("keepsake-status", `Downloaded keepsake PNG (${suffix}).`, "ok");
+      }
+    });
+  }
+  const share = document.getElementById("keepsake-share");
+  if (share) {
+    share.addEventListener("click", () => {
+      shareKeepsake().catch((error) =>
+        setStatus("keepsake-status", `Share failed: ${error.message}`, "error"),
+      );
+    });
+  }
+  const copy = document.getElementById("keepsake-copy");
+  if (copy) {
+    copy.addEventListener("click", () => {
+      const pet = state.keepsake.shelterPet;
+      const owner = document.getElementById("keepsake-name")?.value || "my pet";
+      const memory = document.getElementById("keepsake-memory")?.value || "";
+      if (!pet) {
+        setStatus("keepsake-status", "Shelter pairing is still loading.", "error");
+        return;
+      }
+      const caption = `Celebrating ${owner}${memory ? ` — "${memory}"` : ""}. I'm lending my spotlight to ${
+        pet.name
+      } (${pet.id}) at ${pet.rescue}. Demo campaign · No payment collected. ${
+        pet.carePurpose ? `Care goal: ${formatMoney(pet.careGoalRm)} for ${pet.carePurpose}.` : ""
+      }`;
+      copyText(caption, "keepsake-status", "Caption copied.");
+    });
+  }
+  const formMapping = { "keepsake-name": "name", "keepsake-memory": "memory" };
+  for (const id of Object.keys(formMapping)) {
+    const node = document.getElementById(id);
+    if (node) {
+      node.addEventListener("blur", () => renderKeepsake());
+    }
+  }
+}
+
+async function handleKeepsakePhoto(file) {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("that file is not an image");
+  }
+  const image = await loadImageFile(file);
+  state.keepsake.ownerPhoto = image;
+  renderKeepsake();
+  setStatus("keepsake-status", "Photo added. Preview updated on-device.", "ok");
+}
+
+async function loadSampleKeepsakePhoto() {
+  const image = await loadImageUrl(SAMPLE_PET_URL);
+  state.keepsake.ownerImg = image;
+  state.keepsake.ownerPhoto = image;
+  renderKeepsake();
+  setStatus("keepsake-status", "Sample pet photo loaded.", "ok");
+}
+
+async function previewSampleKeepsake() {
+  try {
+    if (!state.keepsake.ownerPhoto) {
+      const image = await loadImageUrl(SAMPLE_PET_URL);
+      state.keepsake.ownerImg = image;
+      state.keepsake.ownerPhoto = image;
+    }
+    renderKeepsake();
+  } catch (error) {
+    setStatus("keepsake-status", `Sample preview unavailable: ${error.message}`, "error");
+  }
+}
+
+async function pairKeepsakeShelter() {
+  if (state.scored.length === 0) {
+    return;
+  }
+  const sorted = [...state.scored].sort((a, b) => b.wait100d - a.wait100d);
+  const pet = sorted[0].listing;
+  state.keepsake.shelterPet = {
+    ...pet,
+    demo: true,
+    refCode: `${pet.id}-SPOT`,
+    carePurpose: pet.carePurpose,
+  };
+  try {
+    state.keepsake.shelterImg = await loadImageUrl(pet.photoFile);
+  } catch {
+    state.keepsake.shelterImg = null;
+  }
+  const pairing = document.getElementById("keepsake-pairing");
+  if (pairing) {
+    pairing.textContent = `Paired with ${pet.name} (${pet.id}) at ${pet.rescue} — wait outlook: ${formatRiskPlainLanguage(
+      sorted[0].wait100d,
+    )}.`;
+  }
+  renderKeepsake();
+}
+
+function currentKeepsakeOptions() {
+  const ownerName = document.getElementById("keepsake-name")?.value || "Your pet";
+  const ownerMemory = (document.getElementById("keepsake-memory")?.value || "").slice(0, 120);
+  return {
+    ownerPhoto: state.keepsake.ownerPhoto,
+    ownerName,
+    ownerMemory,
+    shelterPet: state.keepsake.shelterPet,
+    shelterPhoto: state.keepsake.shelterImg,
+    template: state.keepsake.template,
+    format: state.keepsake.format,
+    currency: state.currency,
+  };
+}
+
+function renderKeepsake() {
+  const canvas = document.getElementById("keepsake-canvas");
+  if (!canvas || typeof canvas.getContext !== "function") {
+    return null;
+  }
+  try {
+    const result = renderKeepsakeCard(canvas, currentKeepsakeOptions());
+    state.keepsake.result = result;
+    return result;
+  } catch (error) {
+    setStatus("keepsake-status", `Preview failed: ${error.message}`, "error");
+    return null;
+  }
+}
+
+async function shareKeepsake() {
+  const canvas = document.getElementById("keepsake-canvas");
+  if (!canvas) {
+    return;
+  }
+  const options = currentKeepsakeOptions();
+  const pet = state.keepsake.shelterPet;
+  const caption = `Celebrating ${options.ownerName}. Lending my spotlight to ${
+    pet ? `${pet.name} (${pet.id}) at ${pet.rescue}. Demo campaign · No payment collected.` : "a shelter pet."
+  }`;
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (blob && typeof File === "function" && navigator.canShare) {
+    const file = new File([blob], "shelterboost-keepsake.png", { type: "image/png" });
+    if (navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: "ShelterBoost keepsake", text: caption });
+        setStatus("keepsake-status", "Shared via native share sheet.", "ok");
+        return;
+      } catch (error) {
+        if (error && error.name === "AbortError") {
+          setStatus("keepsake-status", "Share cancelled.", "");
+          return;
+        }
+      }
+    }
+  }
+  if (blob) {
+    downloadBlob("shelterboost-keepsake.png", blob);
+    await copyText(caption, "keepsake-status", "Native file share unavailable: downloaded PNG and copied caption.");
+    return;
+  }
+  await copyText(caption, "keepsake-status", "Native share unavailable: caption copied.");
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tab 1 — Spotlight Gallery + Queue + Support dialog                          */
+/* -------------------------------------------------------------------------- */
+
+function bindViewToggle() {
+  const cards = document.getElementById("view-cards");
+  const table = document.getElementById("view-table");
+  if (!cards || !table) {
+    return;
+  }
+  cards.addEventListener("click", () => setQueueView("cards"));
+  table.addEventListener("click", () => setQueueView("table"));
+}
+
+function setQueueView(view) {
+  const cards = document.getElementById("view-cards");
+  const table = document.getElementById("view-table");
+  const gallery = document.getElementById("spotlight-gallery");
+  const tableShell = document.getElementById("queue-table-shell");
+  const showTable = view === "table";
+  cards?.setAttribute("aria-pressed", showTable ? "false" : "true");
+  table?.setAttribute("aria-pressed", showTable ? "true" : "false");
+  if (gallery) {
+    gallery.hidden = showTable;
+  }
+  if (tableShell) {
+    tableShell.hidden = !showTable;
+  }
+}
+
+function bindSupportDialog() {
+  const dialog = document.getElementById("support-dialog");
+  if (!dialog) {
+    return;
+  }
+  const close = document.getElementById("support-close");
+  close?.addEventListener("click", () => dialog.close());
+  // Modern Web Guidance light-dismiss fallback for browsers without closedby support.
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) {
+      dialog.close();
+    }
+  });
+  const copyRef = document.getElementById("support-copy-ref");
+  copyRef?.addEventListener("click", () => {
+    const code = document.getElementById("support-ref-code")?.textContent ?? "";
+    copyText(code, "support-status", "Reference code copied.");
+  });
+  const ics = document.getElementById("support-ics");
+  ics?.addEventListener("click", () => {
+    const pet = state.selectedSupport;
+    if (!pet) {
+      return;
+    }
+    const campaignUrl = `${globalThis.location.origin}${globalThis.location.pathname}#card=${encodeCardHash(
+      cardFromListing(pet),
+    )}`;
+    const content = buildMonthlyReminderIcs(pet, pet.rescue, campaignUrl);
+    downloadBlob(`${pet.id}-monthly-reminder.ics`, new Blob([content], { type: "text/calendar" }));
+    setStatus("support-status", "Monthly reminder .ics downloaded (6 monthly check-ins).", "ok");
+  });
+  const continueButton = document.getElementById("support-continue");
+  continueButton?.addEventListener("click", () => {
+    const pet = state.selectedSupport;
+    if (!pet) {
+      return;
+    }
+    const confirm = document.getElementById("support-confirm");
+    if (confirm) {
+      confirm.hidden = false;
+      confirm.textContent = `Demo campaign · No payment collected. In a live pilot, this button opens only the shelter's own allowlisted donation page for ${pet.name} (${pet.id}) at ${pet.rescue}, with reference code ${pet.id}-SPOT. This demo does not navigate and collects nothing.`;
+    }
+    setStatus("support-status", "Demo confirmation shown — no payment collected.", "ok");
+  });
+}
+
+function cardFromListing(pet) {
+  return {
+    name: pet.name,
+    species: pet.speciesLabel ?? (pet.Type === 2 ? "Cat" : "Dog"),
+    breed: pet.breedLabel ?? "",
+    ageMonths: pet.Age,
+    state: stateName(pet.State),
+    story: pet.Description,
+    careGoalRm: pet.careGoalRm,
+    carePurpose: pet.carePurpose,
+    refCode: `${pet.id}-SPOT`,
+    wait100d: pet.plainWait100d,
+  };
+}
+
+function stateName(code) {
+  const found = STATE_CATALOG.find((entry) => entry.id === Number(code));
+  return found ? found.name : "";
+}
+
+function openSupportDialog(scoredRow) {
+  const dialog = document.getElementById("support-dialog");
+  if (!dialog) {
+    return;
+  }
+  state.selectedSupport = scoredRow.listing;
+  state.supportClicks += 1;
+  renderSupportDialog(scoredRow.listing);
+  renderBankComparison();
+  if (typeof dialog.showModal === "function") {
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+  } else {
+    dialog.setAttribute("open", "");
+  }
+}
+
+function renderSupportDialog(pet) {
+  const row = state.scored.find((entry) => entry.listing.id === pet.id);
+  const wait = row ? row.wait100d : deriveRisk100(0.4);
+  const setText = (id, text) => {
+    const node = document.getElementById(id);
+    if (node) {
+      node.textContent = text;
+    }
+  };
+  setText("support-title", `Share a second look for ${pet.name}`);
+  setText("support-pet-name", `${pet.name} · ${pet.speciesLabel ?? ""} · ${pet.breedLabel ?? ""}`);
+  setText(
+    "support-pet-meta",
+    `${pet.rescue} · ${pet.city} · in care ${pet.intakeDays} days · last confirmed ${pet.lastConfirmedDate}`,
+  );
+  setText("support-pet-outlook", formatRiskPlainLanguage(wait));
+  setText(
+    "support-pet-goal",
+    `Concrete care goal: ${formatMoney(pet.careGoalRm)} for ${pet.carePurpose}.`,
+  );
+  setText("support-ref-code", `${pet.id}-SPOT`);
+  setText(
+    "support-handoff",
+    `${pet.rescue} confirms each receipt against its own bank statement using reference code ${pet.id}-SPOT. Donations continue on the shelter's official page — never on a link from this demo.`,
+  );
+  const confirm = document.getElementById("support-confirm");
+  if (confirm) {
+    confirm.hidden = true;
+    confirm.textContent = "";
+  }
+  setText("support-status", "");
+  setStatus("support-status", "", undefined);
+}
+
+function renderGallery() {
+  const gallery = document.getElementById("spotlight-gallery");
+  if (!gallery) {
+    return;
+  }
+  gallery.replaceChildren();
+  const rows = sortedScored();
+  for (const row of rows) {
+    const listing = row.listing;
+    const card = document.createElement("article");
+    card.className = "spotlight-card";
+
+    const media = document.createElement("div");
+    media.className = "spotlight-media";
+    const img = document.createElement("img");
+    img.src = listing.photoFile;
+    img.alt = `Portrait of ${listing.name}, a fictional demo ${listing.speciesLabel?.toLowerCase() ?? "pet"}`;
+    img.loading = "lazy";
+    img.width = 480;
+    img.height = 480;
+    media.append(img);
+    const demoPill = document.createElement("p");
+    demoPill.className = "demo-pill";
+    demoPill.textContent = "Demo campaign · No payment collected";
+    media.append(demoPill);
+    card.append(media);
+
+    const body = document.createElement("div");
+    body.className = "spotlight-body";
+    const name = document.createElement("h3");
+    name.textContent = `${listing.name}`;
+    const meta = document.createElement("p");
+    meta.className = "help";
+    meta.textContent = `${listing.speciesLabel} · ${listing.breedLabel} · ${listing.city} · ${listing.intakeDays} days in care`;
+    const rescue = document.createElement("p");
+    rescue.className = "help";
+    rescue.textContent = listing.rescue;
+
+    const outlook = document.createElement("p");
+    outlook.className = "outlook";
+    outlook.textContent = formatRiskPlainLanguage(row.wait100d);
+
+    const goal = document.createElement("p");
+    goal.className = "care-goal";
+    goal.textContent = `${formatMoney(listing.careGoalRm)} · ${listing.carePurpose}`;
+
+    const provenance = document.createElement("p");
+    provenance.className = "provenance-pill";
+    provenance.textContent = row.provenance;
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "primary";
+    button.textContent = "Support / Share";
+    button.addEventListener("click", () => openSupportDialog(row));
+
+    body.append(name, meta, rescue, outlook, goal, provenance, button);
+    card.append(body);
+    gallery.append(card);
+  }
+}
 
 async function scoreListings() {
   const scored = [];
@@ -313,9 +1112,18 @@ async function scoreListings() {
       state.meta.adoption_student?.risk_logistic,
       state.meta.thresholds,
     );
-    const pawFeatures = extractPawFeaturesFromListing(listing, state.meta);
-    const pawOut = await predictPawpularityRaw(pawFeatures, null);
-    scored.push({ listing, summary, pawpularity: pawOut.pawpularity, pawFeatures });
+    const precomputed = listing.precomputedVision ?? {};
+    const visualRisk = Number.isFinite(precomputed.visualWaitRisk) ? precomputed.visualWaitRisk : null;
+    const fused = fuseForListing(summary.risk, visualRisk, visualRisk !== null);
+    scored.push({
+      listing,
+      summary,
+      pawpularity: Number.isFinite(precomputed.pawpularity) ? precomputed.pawpularity : null,
+      visualWaitRisk: visualRisk,
+      wait100d: fused.wait100d,
+      wait30d: fused.wait30d,
+      provenance: visualRisk !== null ? "Precomputed int8" : "Tabular-Only int8",
+    });
   }
   state.scored = scored;
 }
@@ -336,9 +1144,9 @@ function sortedScored() {
       return b.listing.medicalNeed - a.listing.medicalNeed;
     }
     if (mode === "pawpularity") {
-      return a.pawpularity - b.pawpularity;
+      return (a.pawpularity ?? 50) - (b.pawpularity ?? 50);
     }
-    return b.summary.risk - a.summary.risk;
+    return b.wait100d - a.wait100d;
   });
   return items;
 }
@@ -360,7 +1168,7 @@ function renderQueue() {
   const allocation = allocateSponsorBudget(
     rows.map((row) => ({
       id: row.listing.id,
-      risk: row.summary.risk,
+      risk: row.wait100d,
       medicalNeed: Number(row.listing.medicalNeed ?? 0),
     })),
     poolAmount(),
@@ -389,19 +1197,19 @@ function renderQueue() {
     tr.append(petCell);
 
     tr.append(cell("numeric", `${row.listing.intakeDays} d`, "Days in care"));
-    tr.append(cell("numeric", riskCell(row.summary.risk), "Risk"));
-    tr.append(cell("numeric", row.pawpularity.toFixed(1), "Photo score"));
+    tr.append(cell("", formatRiskPlainLanguage(row.wait100d), "Long-wait outlook"));
+    tr.append(cell("", row.provenance, "Photo provenance"));
     tr.append(cell("numeric", `${Math.round(Number(row.listing.medicalNeed ?? 0) * 100)}%`, "Medical need"));
-    tr.append(cell("numeric", formatUsd(share?.amountUsd ?? 0), "Suggested"));
+    tr.append(cell("numeric", formatMoney(rmFromUsd(share?.amountUsd ?? 0)), "Suggested preview"));
 
-    const pledgeCell = document.createElement("td");
-    pledgeCell.dataset.label = "Pledge";
+    const supportCell = document.createElement("td");
+    supportCell.dataset.label = "Support";
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = "Pledge $25";
-    button.addEventListener("click", () => pledge(row.listing));
-    pledgeCell.append(button);
-    tr.append(pledgeCell);
+    button.textContent = "Support / Share";
+    button.addEventListener("click", () => openSupportDialog(row));
+    supportCell.append(button);
+    tr.append(supportCell);
 
     body.append(tr);
   });
@@ -409,17 +1217,18 @@ function renderQueue() {
   renderAllocationSummary(allocation);
   const status = document.getElementById("queue-status");
   if (status) {
-    const photoChannel =
-      resolvePawpularitySource(state.meta, {
-        onnxAvailable: state.engine.mode === "onnx" && Boolean(state.engine.paw),
-      }) === "vision-onnx"
-        ? "the int8 vision student"
-        : "the composition heuristic";
-    status.textContent = `${rows.length} listings scored by ${
-      state.engine.mode === "onnx" ? "int8 ONNX" : "offline fallback"
-    } adoption and ${photoChannel}.`;
+    const photoChannel = visionAvailable()
+      ? "live WASM Vision ONNX is available in Shelter Studio; demo cards use Precomputed int8"
+      : "demo cards use Precomputed int8 photo scores";
+    status.textContent = `${rows.length} fictional listings scored by ${
+      state.engine.mode === "onnx" ? "int8 adoption ONNX" : "offline calibrated adoption coefficients"
+    } · ${photoChannel}.`;
     status.dataset.tone = "ok";
   }
+}
+
+function rmFromUsd(usd) {
+  return Number(usd) * USD_RATE;
 }
 
 function cell(className, content, label) {
@@ -438,28 +1247,6 @@ function cell(className, content, label) {
   return td;
 }
 
-function riskCell(risk) {
-  const pill = document.createElement("span");
-  const tone = risk >= 0.6 ? "pill-high" : risk >= 0.35 ? "pill-mid" : "pill-low";
-  pill.className = `pill ${tone}`;
-  pill.textContent = `${(risk * 100).toFixed(1)}%`;
-  return pill;
-}
-
-function renderAllocationSummary(allocation) {
-  const target = document.getElementById("allocation-summary");
-  if (!target) {
-    return;
-  }
-  target.replaceChildren(
-    summaryItem("Sponsor pool", formatUsd(allocation.poolAmount)),
-    summaryItem("Allocated", formatUsd(allocation.allocatedUsd)),
-    summaryItem("Unallocated", formatUsd(allocation.unallocatedUsd)),
-    summaryItem("Per-pet cap", formatUsd(allocation.perPetCapUsd)),
-    summaryItem("Largest grant", formatUsd(allocation.allocations[0]?.amountUsd ?? 0)),
-  );
-}
-
 function summaryItem(label, value) {
   const wrapper = document.createElement("div");
   const dt = document.createElement("dt");
@@ -470,80 +1257,216 @@ function summaryItem(label, value) {
   return wrapper;
 }
 
-function pledge(listing) {
-  const status = document.getElementById("pledge-status");
-  if (!status) {
+function renderAllocationSummary(allocation) {
+  const target = document.getElementById("allocation-summary");
+  if (!target) {
     return;
   }
-  state.trustClock += 250;
-  const decision = state.ledger.recordPledge({
-    sessionId: state.sessionId,
-    amountUsd: 25,
-    pHash: null,
-    isHuman: true,
-    timestamp: state.trustClock,
-  });
-  status.dataset.tone = decision.accepted ? "ok" : "error";
-  status.textContent = decision.accepted
-    ? `Pledged $${decision.amountUsd.toFixed(2)} to ${listing.name}. Pool remaining $${decision.poolRemainingUsd.toFixed(2)}.`
-    : `Pledge to ${listing.name} blocked: ${reasonText(decision.reason)}. Session remaining $${decision.sessionDailyRemainingUsd.toFixed(2)}.`;
-  renderTrust();
+  target.replaceChildren(
+    summaryItem("Sponsor pool", formatMoney(rmFromUsd(allocation.poolAmount))),
+    summaryItem("Allocated", formatMoney(rmFromUsd(allocation.allocatedUsd))),
+    summaryItem("Unallocated", formatMoney(rmFromUsd(allocation.unallocatedUsd))),
+    summaryItem("Per-pet cap", formatMoney(rmFromUsd(allocation.perPetCapUsd))),
+    summaryItem("Largest preview", formatMoney(rmFromUsd(allocation.allocations[0]?.amountUsd ?? 0))),
+  );
 }
 
-function reasonText(reason) {
-  const map = {
-    invalid_amount: "amount outside the accepted range",
-    amount_over_cap: "single-pledge cap of $500 exceeded",
-    duplicate_listing: "duplicate photo hash already registered",
-    velocity_burst: "automated pledge burst detected",
-    rate_limited: "five pledges inside one minute",
-    daily_cap: "per-session daily cap reached",
-    pool_exhausted: "sponsor pool protection engaged",
+/* -------------------------------------------------------------------------- */
+/* Hash card banner                                                            */
+/* -------------------------------------------------------------------------- */
+
+async function maybeLoadHashCard() {
+  const hash = globalThis.location?.hash ?? "";
+  const banner = document.getElementById("card-banner");
+  if (!hash.includes("card=")) {
+    if (banner) {
+      banner.hidden = true;
+    }
+    return;
+  }
+  const card = decodeCardHash(hash);
+  if (!card) {
+    if (banner) {
+      banner.hidden = false;
+      setTextById("card-banner-title", "Shared spotlight link ignored");
+      setTextById(
+        "card-banner-text",
+        "This #card= link was malformed or contained fields that are not allowed. Payment destinations are never read from links.",
+      );
+    }
+    return;
+  }
+  if (banner) {
+    banner.hidden = false;
+    setTextById("card-banner-title", `Shared spotlight preview · ${card.name ?? "Shelter pet"}`);
+    const bits = [];
+    if (card.species) bits.push(card.species);
+    if (card.breed) bits.push(card.breed);
+    if (card.ageMonths !== undefined) bits.push(`${card.ageMonths} months old`);
+    if (card.state) bits.push(card.state);
+    if (card.careGoalRm !== undefined) {
+      bits.push(`care goal ${formatMoney(card.careGoalRm)}`);
+    }
+    const summary = `${bits.join(" · ")}${card.refCode ? ` · ref ${card.refCode}` : ""}${
+      card.story ? ` — ${card.story}` : ""
+    }`;
+    setTextById(
+      "card-banner-text",
+      `${summary} Demo campaign · No payment collected. ${card.carePurpose ? `Purpose: ${card.carePurpose}.` : ""}`,
+    );
+  }
+}
+
+function setTextById(id, text) {
+  const node = document.getElementById(id);
+  if (node) {
+    node.textContent = text;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tab 2 — Catalogues, intake form, live scrub audit                           */
+/* -------------------------------------------------------------------------- */
+
+function populateCatalogs() {
+  const speciesSelect = document.getElementById("f-type");
+  const breed1 = document.getElementById("f-breed1");
+  const breed2 = document.getElementById("f-breed2");
+  const stateSelect = document.getElementById("f-state");
+  const swatches = document.getElementById("color-swatches");
+  const search = document.getElementById("breed-search");
+
+  const fillBreeds = () => {
+    const species = speciesSelect?.value === "2" ? "Cat" : "Dog";
+    state.studio.species = species;
+    const query = (search?.value ?? "").trim().toLowerCase();
+    const options = BREED_CATALOG.filter(
+      (entry) => entry.species === species && (!query || entry.name.toLowerCase().includes(query)),
+    );
+    const list = options.length > 0 ? options : BREED_CATALOG.filter((entry) => entry.species === species);
+    if (breed1) {
+      const previous = Number(breed1.value || state.studio.breed1);
+      breed1.replaceChildren();
+      for (const entry of list) {
+        const option = document.createElement("option");
+        option.value = String(entry.id);
+        option.textContent = entry.name;
+        breed1.append(option);
+      }
+      if (list.some((entry) => entry.id === previous)) {
+        breed1.value = String(previous);
+      }
+      state.studio.breed1 = Number(breed1.value);
+    }
+    if (breed2) {
+      const previous = Number(breed2.value || 0);
+      breed2.replaceChildren();
+      const single = document.createElement("option");
+      single.value = "0";
+      single.textContent = "Single breed";
+      breed2.append(single);
+      for (const entry of BREED_CATALOG.filter((entry) => entry.species === species)) {
+        const option = document.createElement("option");
+        option.value = String(entry.id);
+        option.textContent = entry.name;
+        breed2.append(option);
+      }
+      breed2.value = BREED_CATALOG.some((entry) => entry.species === species && entry.id === previous)
+        ? String(previous)
+        : "0";
+      state.studio.breed2 = Number(breed2.value);
+    }
   };
-  return map[reason] ?? "policy rejection";
-}
 
-function formatUsd(value) {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) {
-    return "$0.00";
-  }
-  return amount.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
-}
-
-/* -------------------------------------------------------------------------- */
-/* Diagnostic form                                                            */
-/* -------------------------------------------------------------------------- */
-
-function bindForms() {
-  const queueControls = document.getElementById("queue-controls");
-  if (queueControls) {
-    queueControls.addEventListener("input", () => renderQueue());
-    queueControls.addEventListener("submit", (event) => event.preventDefault());
+  if (stateSelect) {
+    stateSelect.replaceChildren();
+    for (const entry of STATE_CATALOG) {
+      const option = document.createElement("option");
+      option.value = String(entry.id);
+      option.textContent = entry.name;
+      stateSelect.append(option);
+    }
+    stateSelect.value = "41326";
   }
 
-  const form = document.getElementById("diagnostic-form");
-  if (form) {
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      runDiagnostic().catch((error) => {
-        const status = document.getElementById("diagnostic-status");
-        status.textContent = `Diagnostic failed: ${error instanceof Error ? error.message : error}`;
-        status.dataset.tone = "error";
+  if (swatches) {
+    swatches.replaceChildren();
+    for (const entry of COLOR_CATALOG) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "swatch";
+      button.setAttribute("role", "radio");
+      button.setAttribute("aria-checked", entry.id === state.studio.color1 ? "true" : "false");
+      button.dataset.colorId = String(entry.id);
+      const dot = document.createElement("span");
+      dot.className = "swatch-dot";
+      dot.style.backgroundColor = entry.hex;
+      dot.style.setProperty("--swatch", entry.hex);
+      const label = document.createElement("span");
+      label.textContent = entry.name;
+      button.append(dot, label);
+      button.addEventListener("click", () => {
+        state.studio.color1 = entry.id;
+        for (const candidate of swatches.querySelectorAll(".swatch")) {
+          candidate.setAttribute(
+            "aria-checked",
+            candidate.dataset.colorId === String(entry.id) ? "true" : "false",
+          );
+        }
       });
-    });
+      swatches.append(button);
+    }
   }
+
+  speciesSelect?.addEventListener("change", fillBreeds);
+  search?.addEventListener("input", fillBreeds);
+  breed1?.addEventListener("change", () => {
+    state.studio.breed1 = Number(breed1.value);
+  });
+  breed2?.addEventListener("change", () => {
+    state.studio.breed2 = Number(breed2.value);
+  });
+  fillBreeds();
+}
+
+function bindDescriptionAudit() {
+  const textarea = document.getElementById("f-description");
+  if (!textarea) {
+    return;
+  }
+  const update = () => {
+    const audit = describeText(textarea.value, state.meta?.leak_blocklist ?? LEAK_BLOCKLIST);
+    const node = document.getElementById("scrub-audit");
+    if (!node) {
+      return;
+    }
+    node.textContent = audit.flagged
+      ? `TextLeakScrubber: removed ${audit.removed.join(", ")} · clean copy is ${audit.desc_len_clean} chars / ${audit.desc_word_count} words.`
+      : `TextLeakScrubber: clean · ${audit.desc_len_clean} chars / ${audit.desc_word_count} words.`;
+    node.dataset.tone = audit.flagged ? "error" : "ok";
+  };
+  textarea.addEventListener("input", update);
+  update();
+}
+
+function bindStudio() {
+  const form = document.getElementById("diagnostic-form");
+  form?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    runDiagnostic().catch((error) =>
+      setStatus("diagnostic-status", `Diagnostic failed: ${error.message}`, "error"),
+    );
+  });
 
   const photoInput = document.getElementById("photo-input");
+  photoInput?.addEventListener("change", () => {
+    const files = Array.from(photoInput.files ?? []);
+    addCandidateFiles(files).catch((error) =>
+      setStatus("diagnostic-status", `Could not read that image: ${error.message}`, "error"),
+    );
+  });
+
   const dropzone = document.getElementById("photo-dropzone");
-  if (photoInput) {
-    photoInput.addEventListener("change", () => {
-      const file = photoInput.files?.[0];
-      if (file) {
-        handlePhoto(file).catch((error) => setDiagnosticStatus(`Could not read that image: ${error.message}`, "error"));
-      }
-    });
-  }
   if (dropzone) {
     for (const type of ["dragenter", "dragover"]) {
       dropzone.addEventListener(type, (event) => {
@@ -558,20 +1481,36 @@ function bindForms() {
       });
     }
     dropzone.addEventListener("drop", (event) => {
-      const file = event.dataTransfer?.files?.[0];
-      if (file) {
-        handlePhoto(file).catch((error) =>
-          setDiagnosticStatus(`Could not read that image: ${error.message}`, "error"),
-        );
-      }
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      addCandidateFiles(files).catch((error) =>
+        setStatus("diagnostic-status", `Could not read that image: ${error.message}`, "error"),
+      );
     });
   }
 
-  const costForm = document.getElementById("cost-form");
-  if (costForm) {
-    costForm.addEventListener("input", () => renderCostCalculator());
-    costForm.addEventListener("submit", (event) => event.preventDefault());
-  }
+  document.getElementById("load-sample-dim")?.addEventListener("click", () => {
+    loadSampleDimPhoto().catch((error) =>
+      setStatus("diagnostic-status", `Could not load sample photo: ${error.message}`, "error"),
+    );
+  });
+  document.getElementById("run-live-vision")?.addEventListener("click", () => {
+    runLiveVision().catch((error) =>
+      setStatus("vision-latency", `Live vision failed: ${error.message}`, "error"),
+    );
+  });
+  document.getElementById("auto-enhance")?.addEventListener("click", () => {
+    runAutoEnhance().catch((error) =>
+      setStatus("enhance-status", `Auto-enhance failed: ${error.message}`, "error"),
+    );
+  });
+  document.getElementById("download-enhanced")?.addEventListener("click", () => {
+    if (!state.studio.enhancedDataUrl) {
+      setStatus("enhance-status", "Run conservative auto-enhance first.", "error");
+      return;
+    }
+    downloadDataUrl("shelterboost-enhanced-4x5.png", state.studio.enhancedDataUrl);
+    setStatus("enhance-status", "Enhanced 4:5 PNG downloaded (no EXIF metadata).", "ok");
+  });
 }
 
 function formValue(id) {
@@ -584,19 +1523,6 @@ function formNumber(id, fallback = 0) {
   return Number.isFinite(value) ? value : fallback;
 }
 
-function setDiagnosticStatus(message, tone) {
-  const status = document.getElementById("diagnostic-status");
-  if (!status) {
-    return;
-  }
-  status.textContent = message;
-  if (tone) {
-    status.dataset.tone = tone;
-  } else {
-    delete status.dataset.tone;
-  }
-}
-
 function validateDiagnosticForm() {
   const problems = [];
   const age = formNumber("f-age", NaN);
@@ -606,46 +1532,410 @@ function validateDiagnosticForm() {
   } else {
     document.getElementById("f-age")?.removeAttribute("aria-invalid");
   }
-  const breed1 = formNumber("f-breed1", NaN);
-  if (!Number.isFinite(breed1) || breed1 < 1 || breed1 > 307) {
-    problems.push("Breed code must be between 1 and 307.");
-    document.getElementById("f-breed1")?.setAttribute("aria-invalid", "true");
-  } else {
-    document.getElementById("f-breed1")?.removeAttribute("aria-invalid");
+  const breed1 = Number(document.getElementById("f-breed1")?.value || 0);
+  if (!Number.isFinite(breed1) || breed1 < 1) {
+    problems.push("Choose a primary breed.");
   }
-  const stateCode = formNumber("f-state", NaN);
-  const validState =
-    Number.isFinite(stateCode) &&
-    ((stateCode >= 41324 && stateCode <= 41415) || (stateCode >= 1 && stateCode <= 15));
-  if (!validState) {
+  const stateCode = Number(document.getElementById("f-state")?.value || 0);
+  if (!STATE_CATALOG.some((entry) => entry.id === stateCode)) {
     problems.push("Select a valid Malaysian state.");
-    document.getElementById("f-state")?.setAttribute("aria-invalid", "true");
-  } else {
-    document.getElementById("f-state")?.removeAttribute("aria-invalid");
   }
   return problems;
 }
 
+function autoPawFlags(metrics) {
+  return {
+    "Subject Focus": metrics.photo_center_ratio >= 0.5 ? 1 : 0,
+    Eyes: metrics.photo_sharpness >= 0.2 ? 1 : 0,
+    Face: metrics.photo_center_ratio >= 0.6 ? 1 : 0,
+    Near: metrics.photo_center_ratio >= 0.55 ? 1 : 0,
+    Action: 0,
+    Accessory: 0,
+    Group: 0,
+    Collage: 0,
+    Human: 0,
+    Occlusion: metrics.photo_entropy < 0.4 ? 1 : 0,
+    Info: 0,
+    Blur: metrics.photo_sharpness < 0.15 ? 1 : 0,
+  };
+}
+
+function canvasFromImage(image) {
+  const sourceWidth = image.width || image.videoWidth || 640;
+  const sourceHeight = image.height || image.videoHeight || 640;
+  const scale = Math.min(1, MAX_CANVAS_EDGE / Math.max(sourceWidth, sourceHeight));
+  const width = Math.max(1, Math.round(sourceWidth * scale));
+  const height = Math.max(1, Math.round(sourceHeight * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) {
+    throw new Error("canvas 2D context unavailable in this browser");
+  }
+  ctx.drawImage(image, 0, 0, width, height);
+  return canvas;
+}
+
+function visionTensorFromCanvas(sourceCanvas) {
+  const canvas224 = document.createElement("canvas");
+  canvas224.width = 224;
+  canvas224.height = 224;
+  const ctx = canvas224.getContext("2d", { willReadFrequently: true });
+  if (!ctx) {
+    return null;
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(sourceCanvas, 0, 0, 224, 224);
+  const data = ctx.getImageData(0, 0, 224, 224);
+  return rgbaToNchwFloat32(data.data, 224, 224, 224);
+}
+
+async function analyzeCanvas(sourceCanvas, label, registerDuplicate = true) {
+  const ctx = sourceCanvas.getContext("2d", { willReadFrequently: true });
+  const data = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+  const metrics = extractImageMetricsFromRgba(data.data, sourceCanvas.width, sourceCanvas.height);
+  const gray = gray64FromRgba(data.data, sourceCanvas.width, sourceCanvas.height);
+  const pHash = computeDctPhash(gray);
+  let duplicate = false;
+  let distance = null;
+  if (registerDuplicate) {
+    const registration = state.ledger.registerImage({
+      sessionId: state.sessionId,
+      pHash,
+      timestamp: state.trustClock,
+    });
+    duplicate = registration.duplicate;
+    distance = registration.distance;
+    state.trustClock += 250;
+  } else {
+    const existing = state.imageHashes.find((entry) => entry.pHash === pHash);
+    duplicate = Boolean(existing);
+  }
+  const visionTensor = visionTensorFromCanvas(sourceCanvas);
+  let visionOut = visionTensor ? await runVisionModel(visionTensor) : null;
+  if (!visionOut) {
+    visionOut = pawFallbackFromMetrics(metrics);
+  }
+  return {
+    label,
+    canvas: sourceCanvas,
+    metrics,
+    pHash,
+    duplicate,
+    distance,
+    pawFlags: autoPawFlags(metrics),
+    visionTensor,
+    pawpularity: visionOut.pawpularity,
+    visualWaitRisk: visionOut.visualWaitRisk,
+    usedVisionOnnx: Boolean(visionOut.usedVisionOnnx),
+    latencyMs: visionOut.latencyMs ?? 0,
+  };
+}
+
+async function ensureVisionForStudio() {
+  if (visionAvailable()) {
+    return true;
+  }
+  setStatus("vision-latency", "Lazy-loading MobileNetV3-Small int8 vision ONNX (3.89 MB)…", "");
+  await ensureVisionSession();
+  return visionAvailable();
+}
+
+async function addCandidateFiles(files) {
+  if (!files || files.length === 0) {
+    return;
+  }
+  for (const file of files) {
+    if (state.studio.candidates.length >= COVER_MAX) {
+      setStatus("vision-latency", `Cover picker accepts at most ${COVER_MAX} photos.`, "error");
+      break;
+    }
+    if (!file.type.startsWith("image/")) {
+      setStatus("vision-latency", "That file is not an image.", "error");
+      continue;
+    }
+    await ensureVisionForStudio();
+    const image = await loadImageFile(file);
+    const canvas = canvasFromImage(image);
+    const candidate = await analyzeCanvas(
+      canvas,
+      file.name || `Photo ${state.studio.candidates.length + 1}`,
+    );
+    pushCandidate(candidate);
+  }
+  renderCandidates();
+}
+
+async function loadSampleDimPhoto() {
+  if (state.studio.candidates.length >= COVER_MAX) {
+    setStatus("vision-latency", `Cover picker accepts at most ${COVER_MAX} photos.`, "error");
+    return;
+  }
+  await ensureVisionForStudio();
+  const image = await loadImageUrl(SAMPLE_DIM_URL);
+  const canvas = canvasFromImage(image);
+  const candidate = await analyzeCanvas(canvas, "Sample dim intake photo");
+  pushCandidate(candidate);
+  renderCandidates();
+  setStatus("diagnostic-status", "Sample dim intake photo scored on-device.", "ok");
+}
+
+function pushCandidate(candidate) {
+  state.studio.candidates.push(candidate);
+  state.imageHashes.unshift({
+    pHash: candidate.pHash,
+    metrics: candidate.metrics,
+    duplicate: candidate.duplicate,
+    distance: candidate.distance,
+    pawFlags: candidate.pawFlags,
+    name: candidate.label,
+  });
+  state.imageHashes = state.imageHashes.slice(0, 8);
+  renderTrust();
+  evaluateCandidates();
+}
+
+function renderCandidates() {
+  const target = document.getElementById("cover-candidates");
+  if (!target) {
+    return;
+  }
+  target.replaceChildren();
+  state.studio.candidates.forEach((candidate, index) => {
+    const card = document.createElement("div");
+    card.className = `candidate-card${candidate.duplicate ? " is-duplicate" : ""}`;
+    const heading = document.createElement("h4");
+    heading.textContent = `${index + 1}. ${candidate.label}`;
+    const thumb = document.createElement("canvas");
+    const maxThumb = 220;
+    const scale = Math.min(1, maxThumb / Math.max(candidate.canvas.width, candidate.canvas.height));
+    thumb.width = Math.max(1, Math.round(candidate.canvas.width * scale));
+    thumb.height = Math.max(1, Math.round(candidate.canvas.height * scale));
+    const thumbCtx = thumb.getContext("2d");
+    if (thumbCtx) {
+      thumbCtx.drawImage(candidate.canvas, 0, 0, thumb.width, thumb.height);
+    }
+    const score = document.createElement("p");
+    score.className = "metric";
+    score.textContent = `${candidate.pawpularity.toFixed(1)} / 100`;
+    const lines = document.createElement("ul");
+    lines.className = "tips";
+    const provenance = document.createElement("li");
+    provenance.textContent = candidate.usedVisionOnnx
+      ? `Live WASM Vision ONNX · ${candidate.latencyMs.toFixed(1)} ms inference`
+      : `${COMPOSITION_HEURISTIC_LABEL} · composition fallback`;
+    const hashLine = document.createElement("li");
+    hashLine.textContent = `64-bit DCT pHash ${candidate.pHash}${
+      candidate.duplicate
+        ? ` · duplicate (Hamming ${candidate.distance ?? 0} <= ${PHASH_HAMMING_THRESHOLD})`
+        : " · unique in this session"
+    }`;
+    const comp = document.createElement("li");
+    comp.textContent = `Luma ${candidate.metrics.photo_brightness.toFixed(2)} · contrast ${candidate.metrics.photo_contrast.toFixed(
+      2,
+    )} · sharpness ${candidate.metrics.photo_sharpness.toFixed(2)}`;
+    lines.append(provenance, hashLine, comp);
+    card.append(heading, thumb, score, lines);
+    target.append(card);
+  });
+}
+
+function evaluateCandidates() {
+  const resultNode = document.getElementById("cover-result");
+  if (state.studio.candidates.length === 0) {
+    if (resultNode) {
+      resultNode.textContent = "";
+    }
+    state.studio.winnerIndex = -1;
+    return;
+  }
+  const evaluation = evaluateCoverCandidates(
+    state.studio.candidates.map((candidate, index) => ({
+      pawpularity: candidate.pawpularity,
+      label: `Photo ${index + 1} (${candidate.label})`,
+    })),
+    NOISE_FLOOR_PAW,
+  );
+  state.studio.winnerIndex = evaluation.winnerIndex;
+  const winner = state.studio.candidates[evaluation.winnerIndex];
+  if (resultNode) {
+    resultNode.textContent = `${evaluation.summary}${
+      evaluation.tooCloseToCall ? " · Too close to call (within 1.5-pt noise floor)" : ""
+    }${winner?.usedVisionOnnx ? ` · live inference ${winner.latencyMs.toFixed(1)} ms` : ""}`;
+    resultNode.dataset.tone = evaluation.tooCloseToCall ? "" : "ok";
+  }
+  const latencyNode = document.getElementById("vision-latency");
+  if (latencyNode) {
+    const latest = state.studio.candidates[state.studio.candidates.length - 1];
+    latencyNode.textContent = latest.usedVisionOnnx
+      ? `Live WASM Vision ONNX ran in ${latest.latencyMs.toFixed(1)} ms (MobileNetV3-Small int8, 224×224).`
+      : `${COMPOSITION_HEURISTIC_LABEL} in use — ONNX runtime unavailable.`;
+    latencyNode.dataset.tone = latest.usedVisionOnnx ? "ok" : "error";
+  }
+}
+
+async function refreshCandidatesWithVision() {
+  if (!visionAvailable()) {
+    return;
+  }
+  let changed = false;
+  for (let i = 0; i < state.studio.candidates.length; i += 1) {
+    const candidate = state.studio.candidates[i];
+    if (!candidate.usedVisionOnnx && candidate.visionTensor) {
+      const out = await runVisionModel(candidate.visionTensor);
+      if (out) {
+        candidate.pawpularity = out.pawpularity;
+        candidate.visualWaitRisk = out.visualWaitRisk;
+        candidate.usedVisionOnnx = true;
+        candidate.latencyMs = out.latencyMs;
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    renderCandidates();
+    evaluateCandidates();
+  }
+}
+
+async function runLiveVision() {
+  if (state.studio.candidates.length === 0) {
+    await loadSampleDimPhoto();
+    return;
+  }
+  if (!visionAvailable()) {
+    await ensureVisionSession();
+  }
+  if (!visionAvailable()) {
+    setStatus(
+      "vision-latency",
+      `${COMPOSITION_HEURISTIC_LABEL} — onnxruntime-web could not load; rebuild a tensor score is unavailable.`,
+      "error",
+    );
+    return;
+  }
+  for (const candidate of state.studio.candidates) {
+    if (!candidate.visionTensor) {
+      candidate.visionTensor = visionTensorFromCanvas(candidate.canvas);
+    }
+    const out = await runVisionModel(candidate.visionTensor);
+    if (out) {
+      candidate.pawpularity = out.pawpularity;
+      candidate.visualWaitRisk = out.visualWaitRisk;
+      candidate.usedVisionOnnx = true;
+      candidate.latencyMs = out.latencyMs;
+    }
+  }
+  renderCandidates();
+  evaluateCandidates();
+  setStatus("vision-latency", "Live WASM Vision ONNX re-scored all candidate photos.", "ok");
+}
+
+async function runAutoEnhance() {
+  if (state.studio.candidates.length === 0) {
+    setStatus("enhance-status", "Load or drop a photo first.", "error");
+    return;
+  }
+  const index =
+    state.studio.winnerIndex >= 0 ? state.studio.winnerIndex : state.studio.candidates.length - 1;
+  const source = state.studio.candidates[index];
+  if (!source) {
+    setStatus("enhance-status", "No candidate photo available.", "error");
+    return;
+  }
+  const enhance = applyConservativeAutoEnhance(source.canvas);
+  state.studio.enhancedCanvas = enhance.canvas;
+  state.studio.enhancedDataUrl = enhance.canvas.toDataURL("image/png");
+
+  const before = source.pawpularity;
+  const enhancedTensor = visionTensorFromCanvas(enhance.canvas);
+  let afterOut = enhancedTensor ? await runVisionModel(enhancedTensor) : null;
+  let afterUsedVision = Boolean(afterOut?.usedVisionOnnx);
+  if (!afterOut) {
+    const ctx = enhance.canvas.getContext("2d", { willReadFrequently: true });
+    const data = ctx.getImageData(0, 0, enhance.canvas.width, enhance.canvas.height);
+    const metrics = extractImageMetricsFromRgba(data.data, enhance.canvas.width, enhance.canvas.height);
+    afterOut = pawFallbackFromMetrics(metrics);
+  }
+  const after = afterOut.pawpularity;
+  const delta = after - before;
+  let shiftLabel = "Neutral shift";
+  let shiftTone = "";
+  if (Math.abs(delta) < NOISE_FLOOR_PAW) {
+    shiftLabel = `Neutral shift (within the 1.5-pt noise floor)`;
+  } else if (delta > 0) {
+    shiftLabel = "Positive shift";
+    shiftTone = "ok";
+  } else {
+    shiftLabel = "Negative shift";
+    shiftTone = "error";
+  }
+
+  const target = document.getElementById("enhance-result");
+  if (target) {
+    target.hidden = false;
+    target.replaceChildren();
+    const heading = document.createElement("h3");
+    heading.textContent = "Honest Before vs After ONNX re-score";
+    const beforeLine = document.createElement("p");
+    beforeLine.textContent = `Before: ${before.toFixed(1)} / 100 (${source.usedVisionOnnx ? "Live WASM Vision ONNX" : COMPOSITION_HEURISTIC_LABEL})`;
+    const afterLine = document.createElement("p");
+    afterLine.textContent = `After: ${after.toFixed(1)} / 100 (${afterUsedVision ? "Live WASM Vision ONNX on enhanced pixels" : COMPOSITION_HEURISTIC_LABEL})`;
+    const deltaLine = document.createElement("p");
+    deltaLine.className = "metric";
+    deltaLine.textContent = `${delta >= 0 ? "+" : ""}${delta.toFixed(1)} pts · ${shiftLabel}`;
+    const note = document.createElement("p");
+    note.className = "help";
+    note.textContent =
+      "Model score shift — real adoption lift requires field testing. Enhancement is a conservative 1–99% contrast stretch with mild exposure lift and a centred 4:5 crop; markings are never repainted.";
+    const metaLine = document.createElement("p");
+    metaLine.className = "help";
+    metaLine.textContent = `Contrast window ${enhance.contrastStretch.low}–${enhance.contrastStretch.high} · exposure ${enhance.exposureFactor.toFixed(
+      2,
+    )}x · mean luma ${enhance.meanLumaBefore.toFixed(3)} → ${enhance.meanLumaAfter.toFixed(3)}.`;
+    target.append(heading, beforeLine, afterLine, deltaLine, metaLine, note);
+  }
+  const download = document.getElementById("download-enhanced");
+  if (download) {
+    download.disabled = false;
+  }
+  setStatus(
+    "enhance-status",
+    `Enhanced 4:5 copy ready · ${shiftLabel}. Download enabled.`,
+    shiftTone,
+  );
+}
+
+function selectedCandidate() {
+  if (state.studio.candidates.length === 0) {
+    return null;
+  }
+  const index =
+    state.studio.winnerIndex >= 0 ? state.studio.winnerIndex : state.studio.candidates.length - 1;
+  return state.studio.candidates[index] ?? null;
+}
+
 async function runDiagnostic() {
   if (!state.meta) {
-    setDiagnosticStatus("Models are not loaded yet.", "error");
+    setStatus("diagnostic-status", "Models are not loaded yet.", "error");
     return;
   }
   const problems = validateDiagnosticForm();
   if (problems.length > 0) {
-    setDiagnosticStatus(problems.join(" "), "error");
-    document.getElementById("f-age")?.focus();
+    setStatus("diagnostic-status", problems.join(" "), "error");
     return;
   }
-
+  const candidate = selectedCandidate();
   const listing = {
     name: formValue("f-name") || "Unnamed pet",
     Type: formNumber("f-type", 1),
     Age: formNumber("f-age", 12),
-    Breed1: formNumber("f-breed1", 307),
-    Breed2: formNumber("f-breed2", 0),
+    Breed1: Number(document.getElementById("f-breed1")?.value || 307),
+    Breed2: Number(document.getElementById("f-breed2")?.value || 0),
     Gender: formNumber("f-gender", 1),
-    Color1: formNumber("f-color1", 2),
+    Color1: state.studio.color1,
     Color2: 0,
     Color3: 0,
     MaturitySize: formNumber("f-maturity", 2),
@@ -654,10 +1944,10 @@ async function runDiagnostic() {
     Dewormed: formNumber("f-dewormed", 1),
     Sterilized: formNumber("f-sterilized", 2),
     Health: formNumber("f-health", 1),
-    State: formNumber("f-state", 7),
+    State: Number(document.getElementById("f-state")?.value || 41326),
     Description: formValue("f-description"),
-    photo_metrics: state.imageHashes[0]?.metrics ?? undefined,
-    paw_flags: state.imageHashes[0]?.pawFlags ?? undefined,
+    photo_metrics: candidate?.metrics ?? undefined,
+    paw_flags: candidate?.pawFlags ?? undefined,
   };
 
   const adoptionFeatures = extractFeaturesFromListing(listing, state.meta);
@@ -667,143 +1957,41 @@ async function runDiagnostic() {
     state.meta.adoption_student?.risk_logistic,
     state.meta.thresholds,
   );
-  const pawFeatures = extractPawFeaturesFromListing(listing, state.meta);
-  const visionTensor224 = state.imageHashes[0]?.visionTensor224 ?? null;
-  const pawOut = await predictPawpularityRaw(pawFeatures, visionTensor224);
-  const pawpularity = pawOut.pawpularity;
-  const visualWaitRisk = pawOut.visualWaitRisk;
-  const blendedRisk =
-    visualWaitRisk !== null
-      ? blendTabularAndVisualRisk(summary.risk, visualWaitRisk, 0.3)
-      : summary.risk;
-  const metrics = listing.photo_metrics ?? null;
-  const tips = computeCounterfactualTips(metrics ?? {}, pawpularity);
+  const hasPhoto = Boolean(candidate);
+  const visualWaitRisk = candidate?.usedVisionOnnx ? candidate.visualWaitRisk : null;
+  const fused = fuseForListing(summary.risk, visualWaitRisk, hasPhoto);
+  const pawpularity = candidate ? candidate.pawpularity : null;
+  const tips = computeCounterfactualTips(candidate?.metrics ?? {}, pawpularity ?? 50);
   const text = describeText(listing.Description, state.meta.leak_blocklist ?? LEAK_BLOCKLIST);
-  const visionReady =
-    resolvePawpularitySource(state.meta, {
-      onnxAvailable: state.engine.mode === "onnx" && Boolean(state.engine.paw),
-    }) === "vision-onnx";
-  const pawSource = pawOut.usedVisionOnnx ? "vision-onnx" : "composition-heuristic";
+  const pawSource = candidate
+    ? candidate.usedVisionOnnx
+      ? "vision-onnx"
+      : "composition-heuristic"
+    : "none";
 
-  renderDiagnostic({ listing, summary, pawpularity, visualWaitRisk, blendedRisk, metrics, tips, text, pawSource, visionReady });
-  setDiagnosticStatus(
-    pawSource === "vision-onnx"
-      ? "Diagnostic complete. MobileNetV3-Small int8 vision CNN scored the uploaded photo locally in WebAssembly."
-      : visionReady
-        ? "Diagnostic complete. Upload a pet photo above to run the unlocked 3.89 MB int8 vision CNN in WebAssembly."
-        : "Diagnostic complete. Photo score is the composition heuristic; the vision student is unavailable in offline mode.",
+  renderDiagnostic({
+    listing,
+    summary,
+    fused,
+    pawpularity,
+    visualWaitRisk,
+    metrics: candidate?.metrics ?? null,
+    tips,
+    text,
+    pawSource,
+    candidate,
+  });
+  setStatus(
+    "diagnostic-status",
+    candidate
+      ? candidate.usedVisionOnnx
+        ? `Diagnostic complete. MobileNetV3-Small int8 vision ONNX scored the photo locally in ${candidate.latencyMs.toFixed(
+            1,
+          )} ms.`
+        : `Diagnostic complete. Photo score uses ${COMPOSITION_HEURISTIC_LABEL}; upload a photo to run the 3.89 MB int8 vision CNN.`
+      : "Diagnostic complete (tabular-only int8). Add a cover photo to run live vision fusion.",
     "ok",
   );
-}
-
-function renderDiagnostic({ listing, summary, pawpularity, visualWaitRisk, blendedRisk, metrics, tips, text, pawSource, visionReady }) {
-  const target = document.getElementById("diagnostic-results");
-  if (!target) {
-    return;
-  }
-  target.replaceChildren();
-
-  const grid = document.createElement("div");
-  grid.className = "result-grid";
-
-  const riskLines = [
-    visualWaitRisk !== null
-      ? `Log-odds blend: 70% tabular (${(summary.risk * 100).toFixed(1)}%) + 30% vision CNN (${(visualWaitRisk * 100).toFixed(1)}%).`
-      : "Calibrated sigmoid on the distilled ordinal head.",
-    blendedRisk >= 0.6
-      ? "High risk: prioritise sponsorship and a fresh cover photo."
-      : blendedRisk >= 0.35
-        ? "Moderate risk: a photo and copy refresh should help."
-        : "Low risk: this pet is likely to move quickly.",
-  ];
-
-  grid.append(
-    resultCard("Adoption student", `Speed ${summary.adoptionSpeed} of 4`, [
-      `Expected wait bucket: ~${summary.waitBucketDays} days`,
-      `Raw expected ordinal: ${summary.expectedOrdinal.toFixed(3)}`,
-      `One-vs-rest thresholds: ${summary.thresholds.map((t) => t.toFixed(2)).join(" · ")}`,
-    ]),
-    resultCard("P(wait > 30 days)", `${(blendedRisk * 100).toFixed(1)}%`, riskLines),
-    resultCard(
-      pawSource === "vision-onnx"
-        ? "Pawpularity, int8 vision student"
-        : visionReady
-          ? "Composition Heuristic (upload photo for vision CNN)"
-          : COMPOSITION_HEURISTIC_LABEL,
-      `${pawpularity.toFixed(1)} / 100`,
-      [
-        pawSource === "vision-onnx"
-          ? "MobileNetV3-Small int8 ONNX (3.89 MB, CV Spearman 0.3218 >= 0.25, parity 0.9996) distilled from Ironwood SigLIP+DINOv2."
-          : "Browser-side ridge over the 12 composition flags and 6 photo metrics.",
-        visualWaitRisk !== null
-          ? `Visual wait-risk head: ${(visualWaitRisk * 100).toFixed(1)}% (photo-only CNN).`
-          : metrics
-            ? "Photo composition measured from the uploaded image."
-            : "No photo supplied; upload an image to run the 224x224 vision CNN.",
-        text.flagged
-          ? `Leakage phrases stripped: ${text.removed.join(", ")}`
-          : "No leakage phrases found in the description.",
-      ],
-    ),
-  );
-
-  const tipsCard = document.createElement("div");
-  tipsCard.className = "result-card";
-  const tipsTitle = document.createElement("h3");
-  tipsTitle.textContent = "Counterfactual lift tips";
-  tipsCard.append(tipsTitle);
-  if (tips.length === 0) {
-    const empty = document.createElement("p");
-    empty.textContent = "Composition is already in the healthy band; no high-impact fixes detected.";
-    tipsCard.append(empty);
-  } else {
-    const list = document.createElement("ul");
-    list.className = "tips";
-    for (const tip of tips) {
-      const item = document.createElement("li");
-      const title = document.createElement("strong");
-      title.textContent = `${tip.title}`;
-      const detail = document.createElement("span");
-      detail.textContent = ` ${tip.detail}`;
-      const delta = document.createElement("span");
-      delta.className = "delta";
-      delta.textContent = `+${tip.estDeltaPawpularity.toFixed(1)} pts`;
-      item.append(title, detail, delta);
-      list.append(item);
-    }
-    tipsCard.append(list);
-  }
-  grid.append(tipsCard);
-
-  if (metrics) {
-    grid.append(
-      resultCard("Photo composition", `${formatMetric(metrics.photo_brightness)} luma`, [
-        `Contrast ${formatMetric(metrics.photo_contrast)}`,
-        `Sharpness ${formatMetric(metrics.photo_sharpness)}`,
-        `Entropy ${formatMetric(metrics.photo_entropy)}`,
-        `Centre ratio ${formatMetric(metrics.photo_center_ratio)}`,
-        `Aspect ${formatMetric(metrics.photo_aspect_ratio)}`,
-      ]),
-    );
-  }
-
-  const hash = state.imageHashes[0];
-  if (hash) {
-    grid.append(
-      resultCard("Duplicate guard", hash.duplicate ? "Duplicate" : "Unique", [
-        `pHash ${hash.pHash}`,
-        hash.duplicate
-          ? `Hamming ${hash.distance} <= ${PHASH_HAMMING_THRESHOLD}: matches a photo already in this session.`
-          : "No photo within the Hamming radius in this session.",
-      ]),
-    );
-  }
-
-  target.append(grid);
-}
-
-function formatMetric(value) {
-  return Number(value ?? 0).toFixed(3);
 }
 
 function resultCard(title, metric, lines) {
@@ -826,110 +2014,723 @@ function resultCard(title, metric, lines) {
   return card;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Image analysis                                                             */
-/* -------------------------------------------------------------------------- */
-
-async function handlePhoto(file) {
-  if (!file.type.startsWith("image/")) {
-    throw new Error("that file is not an image");
+function renderDiagnostic({ listing, summary, fused, pawpularity, visualWaitRisk, metrics, tips, text, pawSource, candidate }) {
+  const target = document.getElementById("diagnostic-results");
+  if (!target) {
+    return;
   }
-  const image = await loadImage(file);
-  const scale = Math.min(1, MAX_CANVAS_EDGE / Math.max(image.width, image.height));
-  const width = Math.max(1, Math.round(image.width * scale));
-  const height = Math.max(1, Math.round(image.height * scale));
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) {
-    throw new Error("canvas 2D context unavailable in this browser");
-  }
-  context.drawImage(image, 0, 0, width, height);
-  const data = context.getImageData(0, 0, width, height);
+  target.replaceChildren();
+  const grid = document.createElement("div");
+  grid.className = "result-grid";
 
-  // Build 224x224 RGB NCHW [0,1] tensor for MobileNetV3-Small int8 vision CNN
-  const canvas224 = document.createElement("canvas");
-  canvas224.width = 224;
-  canvas224.height = 224;
-  const ctx224 = canvas224.getContext("2d", { willReadFrequently: true });
-  let visionTensor224 = null;
-  if (ctx224) {
-    ctx224.imageSmoothingEnabled = true;
-    ctx224.imageSmoothingQuality = "high";
-    ctx224.drawImage(image, 0, 0, 224, 224);
-    const data224 = ctx224.getImageData(0, 0, 224, 224);
-    visionTensor224 = rgbaToNchwFloat32(data224.data, 224, 224, 224);
-  }
-
-  const metrics = extractImageMetricsFromRgba(data.data, width, height);
-  const gray = gray64FromRgba(data.data, width, height);
-  const pHash = computeDctPhash(gray);
-  const registration = state.ledger.registerImage({
-    sessionId: state.sessionId,
-    pHash,
-    timestamp: state.trustClock,
-  });
-
-  state.imageHashes.unshift({
-    pHash,
-    metrics,
-    visionTensor224,
-    duplicate: registration.duplicate,
-    distance: registration.distance,
-    pawFlags: autoPawFlags(metrics),
-    name: file.name,
-  });
-  state.imageHashes = state.imageHashes.slice(0, 6);
-
-  setDiagnosticStatus(
-    registration.duplicate
-      ? `Photo matches an earlier upload (Hamming ${registration.distance} <= ${PHASH_HAMMING_THRESHOLD}). Duplicate blocked.`
-      : `Photo analysed: ${width}x${height}, pHash ${pHash}.`,
-    registration.duplicate ? "error" : "ok",
+  grid.append(
+    resultCard("Calibrated fusion outlook", `${(fused.wait100d * 100).toFixed(1)}% >100d`, [
+      `P(wait > 30d): ${(fused.wait30d * 100).toFixed(1)}% (secondary target, 49.7% base)`,
+      `P(wait > 100d): ${(fused.wait100d * 100).toFixed(1)}% (primary target, 28.0% base)`,
+      `Fusion mode: ${fused.mode} · vision used: ${fused.usedVision ? "yes" : "no"}`,
+      formatRiskPlainLanguage(fused.wait100d),
+    ]),
+    resultCard("Adoption student", `Speed ${summary.adoptionSpeed} of 4`, [
+      `Expected wait bucket: ~${summary.waitBucketDays} days`,
+      `Raw expected ordinal: ${summary.expectedOrdinal.toFixed(3)}`,
+      `Description scrub: ${text.flagged ? `removed ${text.removed.join(", ")}` : "clean"}`,
+      `Leak flag: ${text.desc_leak_flagged === 1 ? "yes (stripped before scoring)" : "no"}`,
+    ]),
+    resultCard(
+      pawSource === "vision-onnx"
+        ? "Pawpularity · Live WASM Vision ONNX"
+        : candidate
+          ? COMPOSITION_HEURISTIC_LABEL
+          : "Photo score · none yet",
+      pawpularity !== null ? `${pawpularity.toFixed(1)} / 100` : "No photo",
+      [
+        candidate?.usedVisionOnnx
+          ? `Live inference ${candidate.latencyMs.toFixed(1)} ms · MobileNetV3-Small int8 ONNX (3.89 MB).`
+          : candidate
+            ? "Browser composition fallback over 18 photo features."
+            : "Add a photo in the cover picker to run the vision student.",
+        visualWaitRisk !== null
+          ? `Visual wait-risk head: ${(visualWaitRisk * 100).toFixed(1)}% (photo-only CNN).`
+          : "Visual wait-risk head requires a live ONNX photo tensor.",
+        candidate
+          ? `64-bit DCT pHash ${candidate.pHash} · ${
+              candidate.duplicate ? "duplicate flagged" : "unique in this session"
+            }`
+          : "Duplicate guard runs when a photo is added.",
+      ],
+    ),
   );
-  renderTrust();
-}
 
-function autoPawFlags(metrics) {
-  return {
-    "Subject Focus": metrics.photo_center_ratio >= 0.5 ? 1 : 0,
-    Eyes: metrics.photo_sharpness >= 0.2 ? 1 : 0,
-    Face: metrics.photo_center_ratio >= 0.6 ? 1 : 0,
-    Near: metrics.photo_center_ratio >= 0.55 ? 1 : 0,
-    Action: 0,
-    Accessory: 0,
-    Group: 0,
-    Collage: 0,
-    Human: 0,
-    Occlusion: metrics.photo_entropy < 0.4 ? 1 : 0,
-    Info: 0,
-    Blur: metrics.photo_sharpness < 0.15 ? 1 : 0,
-  };
-}
-
-function loadImage(file) {
-  if (typeof createImageBitmap === "function") {
-    return createImageBitmap(file);
+  const tipsCard = document.createElement("div");
+  tipsCard.className = "result-card";
+  const tipsTitle = document.createElement("h3");
+  tipsTitle.textContent = "Counterfactual photo coach tips";
+  tipsCard.append(tipsTitle);
+  if (tips.length === 0) {
+    const empty = document.createElement("p");
+    empty.textContent = "Composition is already in the healthy band; no high-impact fixes detected.";
+    tipsCard.append(empty);
+  } else {
+    const list = document.createElement("ul");
+    list.className = "tips";
+    for (const tip of tips) {
+      const item = document.createElement("li");
+      const title = document.createElement("strong");
+      title.textContent = tip.title;
+      const detail = document.createElement("span");
+      detail.textContent = ` ${tip.detail}`;
+      const delta = document.createElement("span");
+      delta.className = "delta";
+      delta.textContent = `+${tip.estDeltaPawpularity.toFixed(1)} pts`;
+      item.append(title, detail, delta);
+      list.append(item);
+    }
+    tipsCard.append(list);
   }
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(image);
+  grid.append(tipsCard);
+
+  if (metrics) {
+    grid.append(
+      resultCard("Photo composition", `${metrics.photo_brightness.toFixed(3)} luma`, [
+        `Contrast ${metrics.photo_contrast.toFixed(3)}`,
+        `Sharpness ${metrics.photo_sharpness.toFixed(3)}`,
+        `Entropy ${metrics.photo_entropy.toFixed(3)}`,
+        `Centre ratio ${metrics.photo_center_ratio.toFixed(3)}`,
+        `Aspect ${metrics.photo_aspect_ratio.toFixed(3)}`,
+      ]),
+    );
+  }
+
+  target.append(grid);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tab 2 — Batch CSV Triage & Campaign Publisher                              */
+/* -------------------------------------------------------------------------- */
+
+function sampleShelterCsv() {
+  const rows = [
+    ["SB-1001", "Biscuit Jr", "Dog", 84, "Mixed Breed", "Brown", "Perak", "Minor injury", "Yes", "Gentle older boy who loves slow walks and soft blankets."],
+    ["SB-1002", "Mochi II", "Cat", 8, "Domestic Short Hair", "White", "Selangor", "Healthy", "Yes", "Playful kitten who naps on shoulders and chases bottle caps."],
+    ["SB-1003", "Tofu II", "Dog", 40, "Mixed Breed", "Yellow", "Pulau Pinang", "Serious injury", "No", "Still learning that hands are kind; needs a patient adult home."],
+    ["SB-1004", "Juniper II", "Dog", 20, "Labrador Retriever", "Gray", "Selangor", "Healthy", "Yes", "Bouncy adolescent who knows sit, down, and an enthusiastic recall."],
+    ["SB-1005", "Pebble II", "Cat", 60, "Domestic Long Hair", "Golden", "Selangor", "Minor injury", "Yes", "Quiet senior who enjoys sunny windows and soft food."],
+    ["SB-1006", "Nori II", "Dog", 13, "Terrier", "Black", "Pulau Pinang", "Healthy", "Yes", "Curious small dog who walks politely on a lead."],
+    ["SB-1007", "Waffles II", "Dog", 110, "Mixed Breed", "Cream", "Perak", "Serious injury", "Yes", "Senior gentleman who needs daily medication and a calm corner."],
+    ["SB-1008", "Saffron II", "Cat", 28, "Domestic Short Hair", "Yellow", "Selangor", "Healthy", "Yes", "Friendly cat who greets everyone at the door."],
+    ["SB-1009", "Cinder II", "Cat", 48, "Domestic Short Hair", "Black", "Selangor", "Minor injury", "Yes", "Recovering well and looking for a quiet foster home."],
+    ["SB-1010", "Basil II", "Dog", 32, "Beagle", "Golden", "Selangor", "Healthy", "Yes", "Food-motivated beagle who enjoys weekend enrichment."],
+    ["SB-1011", "Hazel II", "Dog", 72, "Mixed Breed", "Brown", "Selangor", "Healthy", "Yes", "Calm companion who loves children and other dogs."],
+    ["SB-1012", "Pickle II", "Cat", 102, "Domestic Short Hair", "White", "Selangor", "Serious injury", "Yes", "Needs a renal prescription diet and regular vet checks."],
+    ["SB-1013", "Clover", "Dog", 16, "Shih Tzu", "Cream", "Johor", "Healthy", "Yes", "Fluffy lap dog who enjoys gentle brushing."],
+    ["SB-1014", "Mango", "Cat", 14, "Siamese", "Cream", "Johor", "Healthy", "Yes", "Talkative Siamese who follows you room to room."],
+    ["SB-1015", "Olive", "Dog", 52, "German Shepherd", "Black", "Kedah", "Minor injury", "Yes", "Loyal dog who knows basic commands and loves long sniff walks."],
+    ["SB-1016", "Pip", "Cat", 5, "Tabby", "Brown", "Kedah", "Healthy", "Yes", "Tiny tabby kitten who purrs the moment you pick her up."],
+    ["SB-1017", "Rusty", "Dog", 64, "Cocker Spaniel", "Golden", "Melaka", "Healthy", "Yes", "Sweet spaniel who enjoys water and gentle play."],
+    ["SB-1018", "Sesame", "Cat", 36, "Calico", "White", "Melaka", "Healthy", "Yes", "Independent calico with a soft spot for chin scratches."],
+    ["SB-1019", "Taro", "Dog", 96, "Husky", "Gray", "Sabah", "Minor injury", "Yes", "Older husky who still loves cool evening walks."],
+    ["SB-1020", "Yuzu", "Cat", 76, "Persian", "Golden", "Sarawak", "Minor injury", "Yes", "Fluffy senior who needs daily brushing and a quiet home."],
+  ];
+  const header = ["id", "name", "type", "age", "breed", "color", "state", "health", "vaccinated", "description"];
+  const escapeCell = (value) => {
+    const text = String(value);
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  return [header.join(",")].concat(rows.map((row) => row.map(escapeCell).join(","))).join("\n");
+}
+
+function sampleBankCsv() {
+  return [
+    "date,reference,amount_rm,description,donor_name,account_no",
+    "2026-01-02,SB-0001-SPOT,45.00,Demo transfer one,Demo Donor One,111100001111",
+    "2026-01-03,SB-0001-SPOT,20.00,Demo transfer two,Demo Donor Two,222200002222",
+    "2026-01-04,SB-0003-CARE,RM 65.00,Demo transfer three,Demo Donor Three,333300003333",
+    "2026-01-05,SB-0007-SPOT,40.00,Demo transfer four,Demo Donor Four,444400004444",
+    "2026-01-06,UNRELATED-REF,15.00,Unknown transfer,Demo Donor Five,555500005555",
+    "2026-01-07,SB-0012-CARE,37.50,Demo transfer six,Demo Donor Six,666600006666",
+  ].join("\n");
+}
+
+function bindBatch() {
+  const csvInput = document.getElementById("csv-input");
+  csvInput?.addEventListener("change", () => {
+    const file = csvInput.files?.[0];
+    if (file) {
+      file.text()
+        .then((text) => loadBatchCsv(text))
+        .catch((error) => setStatus("csv-status", `Could not read CSV: ${error.message}`, "error"));
+    }
+  });
+  document.getElementById("load-sample-csv")?.addEventListener("click", () => {
+    loadBatchCsv(sampleShelterCsv()).catch((error) =>
+      setStatus("csv-status", `Could not load sample CSV: ${error.message}`, "error"),
+    );
+  });
+  const dropzone = document.getElementById("csv-dropzone");
+  if (dropzone) {
+    for (const type of ["dragenter", "dragover"]) {
+      dropzone.addEventListener(type, (event) => {
+        event.preventDefault();
+        dropzone.classList.add("is-active");
+      });
+    }
+    for (const type of ["dragleave", "drop"]) {
+      dropzone.addEventListener(type, (event) => {
+        event.preventDefault();
+        dropzone.classList.remove("is-active");
+      });
+    }
+    dropzone.addEventListener("drop", (event) => {
+      const file = event.dataTransfer?.files?.[0];
+      if (file) {
+        file.text()
+          .then((text) => loadBatchCsv(text))
+          .catch((error) => setStatus("csv-status", `Could not read CSV: ${error.message}`, "error"));
+      }
+    });
+  }
+  for (const id of ["spotlight-slots", "spotlight-rotation"]) {
+    document.getElementById(id)?.addEventListener("input", () => {
+      renderSpotlightBoard();
+    });
+  }
+  document.getElementById("download-sponsor")?.addEventListener("click", () => {
+    const canvas = document.getElementById("sponsor-canvas");
+    if (!canvas || !state.batch.publishId) {
+      setStatus("publisher-status", "Choose Publish on a pet first.", "error");
+      return;
+    }
+    downloadDataUrl(`shelterboost-sponsor-${state.batch.publishId}.png`, canvas.toDataURL("image/png"));
+    setStatus("publisher-status", "Sponsor card PNG downloaded (1080×1350, no EXIF).", "ok");
+  });
+  document.getElementById("export-csv")?.addEventListener("click", () => {
+    if (state.batch.scored.length === 0) {
+      setStatus("publisher-status", "Load a CSV first.", "error");
+      return;
+    }
+    const rows = state.batch.scored.map((row) => ({
+      id: row.row.id,
+      name: row.row.name,
+      species: row.row.Type === 2 ? "Cat" : "Dog",
+      ageMonths: row.row.Age,
+      state: stateName(row.row.State),
+      description: row.row.Description,
+      wait100d: row.wait100d,
+      wait30d: row.wait30d,
+      plainOutlook: formatRiskPlainLanguage(row.wait100d),
+    }));
+    const csv = exportSafeCsv(rows, [
+      "id",
+      "name",
+      "species",
+      "ageMonths",
+      "state",
+      "description",
+      "wait100d",
+      "wait30d",
+      "plainOutlook",
+    ]);
+    downloadBlob("shelterboost-triage-safe.csv", new Blob([csv], { type: "text/csv" }));
+    setStatus("publisher-status", "Formula-safe CSV exported.", "ok");
+  });
+  document.getElementById("export-json")?.addEventListener("click", () => {
+    if (state.batch.scored.length === 0) {
+      setStatus("publisher-status", "Load a CSV first.", "error");
+      return;
+    }
+    const payload = {
+      generatedAt: new Date().toISOString(),
+      rows: state.batch.scored.map((row) => ({
+        id: row.row.id,
+        name: row.row.name,
+        wait100d: row.wait100d,
+        wait30d: row.wait30d,
+        outlook: formatRiskPlainLanguage(row.wait100d),
+        selected: row.selected,
+        priority: row.priority,
+      })),
+      spotlight: state.batch.spotlight
+        ? {
+            priorityIds: state.batch.spotlight.priorityIds,
+            discoveryIds: state.batch.spotlight.discoveryIds,
+            coverageRatio: state.batch.spotlight.coverageRatio,
+          }
+        : null,
     };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("the browser could not decode that image"));
-    };
-    image.src = url;
+    downloadBlob(
+      "campaign.json",
+      new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }),
+    );
+    setStatus("publisher-status", "campaign.json downloaded.", "ok");
+  });
+  document.getElementById("copy-card-link")?.addEventListener("click", () => {
+    const value = document.getElementById("card-link")?.value ?? "";
+    if (!value) {
+      setStatus("publisher-status", "Publish a pet first.", "error");
+      return;
+    }
+    copyText(value, "publisher-status", "Preview link copied.");
+  });
+  document.getElementById("copy-embed")?.addEventListener("click", () => {
+    const value = document.getElementById("embed-snippet")?.value ?? "";
+    if (!value) {
+      setStatus("publisher-status", "Publish a pet first.", "error");
+      return;
+    }
+    copyText(value, "publisher-status", "Embed snippet copied.");
   });
 }
 
+async function loadBatchCsv(csvText) {
+  const parsed = parseShelterCsv(csvText);
+  state.batch.rows = parsed.rows;
+  state.batch.warnings = parsed.warnings;
+  state.batch.pinned = new Set();
+  state.batch.excluded = new Set();
+  state.batch.publishId = null;
+  renderCsvWarnings(parsed.warnings);
+  if (parsed.rows.length === 0) {
+    setStatus("csv-status", "No rows found in that CSV.", "error");
+    renderSpotlightBoard();
+    return;
+  }
+  setStatus("csv-status", `Scoring ${parsed.rows.length} rows locally with int8 tabular ONNX…`, "");
+  const scored = [];
+  const started = performance.now();
+  for (const row of parsed.rows) {
+    const listing = {
+      ...row,
+      Description: row.Description,
+      photo_metrics: row.photo_metrics,
+      paw_flags: row.paw_flags,
+    };
+    const features = extractFeaturesFromListing(listing, state.meta);
+    const raw = await predictAdoptionRaw(features);
+    const summary = summariseAdoptionPrediction(
+      raw,
+      state.meta.adoption_student?.risk_logistic,
+      state.meta.thresholds,
+    );
+    const fused = fuseForListing(summary.risk, null, false);
+    scored.push({
+      row,
+      summary,
+      wait100d: fused.wait100d,
+      wait30d: fused.wait30d,
+      mode: fused.mode,
+      selected: false,
+      priority: null,
+    });
+  }
+  const elapsed = performance.now() - started;
+  state.batch.scored = scored;
+  setStatus(
+    "csv-status",
+    `Scored ${scored.length} pets in ${elapsed.toFixed(0)} ms · ${
+      state.engine.mode === "onnx" ? "int8 tabular ONNX (WASM)" : "offline calibrated coefficients"
+    } · ${parsed.warnings.length} row warnings.`,
+    parsed.warnings.length > 0 ? "" : "ok",
+  );
+  renderSpotlightBoard();
+}
+
+function renderCsvWarnings(warnings) {
+  const target = document.getElementById("csv-warnings");
+  if (!target) {
+    return;
+  }
+  target.replaceChildren();
+  if (warnings.length === 0) {
+    return;
+  }
+  const list = document.createElement("ul");
+  list.className = "tips";
+  for (const warning of warnings.slice(0, 12)) {
+    const item = document.createElement("li");
+    item.textContent = `Row ${warning.row} · ${warning.field}: ${warning.message}`;
+    list.append(item);
+  }
+  target.append(list);
+}
+
+function renderSpotlightBoard() {
+  const board = document.getElementById("spotlight-board");
+  const status = document.getElementById("spotlight-status");
+  if (!board) {
+    return;
+  }
+  board.replaceChildren();
+  const scored = state.batch.scored;
+  if (scored.length === 0) {
+    if (status) {
+      status.textContent = "Load the 20-pet sample CSV or drop a shelter CSV to build the fair spotlight board.";
+    }
+    return;
+  }
+  const slotsInput = document.getElementById("spotlight-slots");
+  const rotationInput = document.getElementById("spotlight-rotation");
+  const maxSlots = Math.max(1, Math.min(scored.length, Math.trunc(Number(slotsInput?.value || 10))));
+  const rotationOffset = Math.max(0, Math.trunc(Number(rotationInput?.value || 0)));
+  state.batch.rotationOffset = rotationOffset;
+  const allocation = allocateFairSpotlight(
+    scored.map((entry) => ({ id: entry.row.id, wait100d: entry.wait100d })),
+    maxSlots,
+    {
+      pinned: [...state.batch.pinned],
+      excluded: [...state.batch.excluded],
+      rotationOffset,
+    },
+  );
+  state.batch.spotlight = allocation;
+  const prioritySet = new Set(allocation.priorityIds);
+  const discoverySet = new Set(allocation.discoveryIds);
+  const selectedSet = new Set(allocation.selected.map((pet) => pet.id));
+
+  for (const entry of scored) {
+    entry.selected = selectedSet.has(entry.row.id);
+    entry.priority = prioritySet.has(entry.row.id)
+      ? "Priority"
+      : discoverySet.has(entry.row.id)
+        ? "Rotation discovery"
+        : null;
+  }
+
+  const table = document.createElement("table");
+  table.className = "responsive-table";
+  const caption = document.createElement("caption");
+  caption.textContent =
+    "Fair 80/20 spotlight: 80% long-wait priority, 20% rotation discovery. Staff can pin or exclude any pet.";
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of [
+    "Pet",
+    "Long-wait outlook",
+    "Wait >100d",
+    "Spotlight slot",
+    "Pin",
+    "Exclude",
+    "Publish",
+  ]) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = label;
+    headRow.append(th);
+  }
+  thead.append(headRow);
+  const tbody = document.createElement("tbody");
+
+  for (const entry of scored) {
+    const tr = document.createElement("tr");
+    const petCell = document.createElement("td");
+    petCell.dataset.label = "Pet";
+    const wrap = document.createElement("div");
+    wrap.className = "pet-cell";
+    const name = document.createElement("span");
+    name.className = "pet-name";
+    name.textContent = entry.row.name || entry.row.id;
+    const meta = document.createElement("span");
+    meta.className = "pet-meta";
+    meta.textContent = `${entry.row.id} · ${entry.row.Type === 2 ? "Cat" : "Dog"} · ${entry.row.Age} mo · ${stateName(
+      entry.row.State,
+    )}`;
+    wrap.append(name, meta);
+    petCell.append(wrap);
+    tr.append(petCell);
+    tr.append(cell("", formatRiskPlainLanguage(entry.wait100d), "Long-wait outlook"));
+    tr.append(cell("numeric", `${(entry.wait100d * 100).toFixed(1)}%`, "Wait >100d"));
+
+    const slotCell = document.createElement("td");
+    slotCell.dataset.label = "Spotlight slot";
+    const badge = document.createElement("span");
+    badge.className = entry.priority ? "pill pill-mid" : entry.selected ? "pill pill-low" : "pill pill-high";
+    badge.textContent = entry.priority ?? (entry.selected ? "Selected" : "Not selected");
+    slotCell.append(badge);
+    tr.append(slotCell);
+
+    const pinCell = document.createElement("td");
+    pinCell.dataset.label = "Pin";
+    pinCell.append(overrideCheckbox(entry.row.id, "pin"));
+    tr.append(pinCell);
+
+    const excludeCell = document.createElement("td");
+    excludeCell.dataset.label = "Exclude";
+    excludeCell.append(overrideCheckbox(entry.row.id, "exclude"));
+    tr.append(excludeCell);
+
+    const publishCell = document.createElement("td");
+    publishCell.dataset.label = "Publish";
+    const publish = document.createElement("button");
+    publish.type = "button";
+    publish.textContent = "Publish";
+    publish.addEventListener("click", () => {
+      state.batch.publishId = entry.row.id;
+      publishBatchPet(entry).catch((error) =>
+        setStatus("publisher-status", `Publish failed: ${error.message}`, "error"),
+      );
+    });
+    publishCell.append(publish);
+    tr.append(publishCell);
+
+    tbody.append(tr);
+  }
+  table.append(caption, thead, tbody);
+  board.append(table);
+
+  if (status) {
+    status.textContent = `${allocation.selected.length} of ${scored.length} pets selected · priority ${allocation.priorityIds.length} · rotation discovery ${allocation.discoveryIds.length} · coverage ${(allocation.coverageRatio * 100).toFixed(
+      0,
+    )}%.`;
+    status.dataset.tone = "ok";
+  }
+}
+
+function overrideCheckbox(id, kind) {
+  const label = document.createElement("label");
+  label.className = "checkbox-label";
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.checked = kind === "pin" ? state.batch.pinned.has(id) : state.batch.excluded.has(id);
+  input.setAttribute("aria-label", `${kind === "pin" ? "Pin" : "Exclude"} ${id} from spotlight`);
+  input.addEventListener("change", () => {
+    const set = kind === "pin" ? state.batch.pinned : state.batch.excluded;
+    if (input.checked) {
+      set.add(id);
+      const other = kind === "pin" ? state.batch.excluded : state.batch.pinned;
+      other.delete(id);
+    } else {
+      set.delete(id);
+    }
+    renderSpotlightBoard();
+  });
+  const text = document.createElement("span");
+  text.textContent = kind === "pin" ? "Pin" : "Exclude";
+  label.append(input, text);
+  return label;
+}
+
+async function publishBatchPet(entry) {
+  const row = entry.row;
+  const canvas = document.getElementById("sponsor-canvas");
+  if (!canvas) {
+    return;
+  }
+  let photo = null;
+  const demoImage = state.listings.find((listing) => listing.id === row.id)?.photoFile;
+  if (demoImage) {
+    try {
+      photo = await loadImageUrl(demoImage);
+    } catch {
+      photo = null;
+    }
+  }
+  const pet = {
+    id: row.id,
+    name: row.name || row.id,
+    Description: row.Description,
+    careGoalRm: Math.max(20, Math.round(row.Age / 2) * 5),
+    carePurpose: "Food, bedding & routine vet care (demo example)",
+    demo: true,
+  };
+  const refCode = `${row.id}-SPOT`;
+  renderShelterSponsorCard(canvas, {
+    pet,
+    petPhoto: photo,
+    shelterName: "Demo shelter partner (fictional)",
+    refCode,
+    currency: state.currency,
+  });
+  const base = `${globalThis.location.origin}${globalThis.location.pathname}`;
+  const hash = encodeCardHash({
+    name: pet.name,
+    species: row.Type === 2 ? "Cat" : "Dog",
+    breed: row.Breed1 ? String(row.Breed1) : "",
+    ageMonths: row.Age,
+    state: stateName(row.State),
+    careGoalRm: pet.careGoalRm,
+    carePurpose: pet.carePurpose,
+    refCode,
+    wait100d: entry.wait100d,
+  });
+  const link = `${base}#card=${hash}`;
+  const cardLink = document.getElementById("card-link");
+  if (cardLink) {
+    cardLink.value = link;
+  }
+  const embed = document.getElementById("embed-snippet");
+  if (embed) {
+    embed.value = `<iframe src="${link}" title="ShelterBoost spotlight for ${pet.name}" width="720" height="900" loading="lazy" style="border:1px solid #c4d3cb;border-radius:14px"></iframe>`;
+  }
+  const download = document.getElementById("download-sponsor");
+  if (download) {
+    download.disabled = false;
+  }
+  const note = document.getElementById("publisher-note");
+  if (note) {
+    note.textContent = `Published ${pet.name} (${row.id}) · Demo campaign · No payment collected. `;
+  }
+  setStatus(
+    "publisher-status",
+    `Sponsor card rendered for ${pet.name} (${refCode}), preview link and embed snippet ready.`,
+    "ok",
+  );
+}
+
 /* -------------------------------------------------------------------------- */
-/* Trust ledger                                                               */
+/* Tab 3 — Bank reconciler + threat defaults + trust harness                  */
 /* -------------------------------------------------------------------------- */
+
+function bindBank() {
+  const input = document.getElementById("bank-input");
+  input?.addEventListener("change", () => {
+    const file = input.files?.[0];
+    if (file) {
+      file.text()
+        .then((text) => runBankReconcile(text))
+        .catch((error) => setStatus("bank-status", `Could not read CSV: ${error.message}`, "error"));
+    }
+  });
+  document.getElementById("load-sample-bank")?.addEventListener("click", () => {
+    runBankReconcile(sampleBankCsv());
+  });
+  const dropzone = document.getElementById("bank-dropzone");
+  if (dropzone) {
+    for (const type of ["dragenter", "dragover"]) {
+      dropzone.addEventListener(type, (event) => {
+        event.preventDefault();
+        dropzone.classList.add("is-active");
+      });
+    }
+    for (const type of ["dragleave", "drop"]) {
+      dropzone.addEventListener(type, (event) => {
+        event.preventDefault();
+        dropzone.classList.remove("is-active");
+      });
+    }
+    dropzone.addEventListener("drop", (event) => {
+      const file = event.dataTransfer?.files?.[0];
+      if (file) {
+        file.text()
+          .then((text) => runBankReconcile(text))
+          .catch((error) => setStatus("bank-status", `Could not read CSV: ${error.message}`, "error"));
+      }
+    });
+  }
+  document.getElementById("download-confirmed-json")?.addEventListener("click", () => {
+    if (!state.bank.result) {
+      setStatus("bank-status", "Reconcile a bank CSV first.", "error");
+      return;
+    }
+    const r = state.bank.result;
+    const aggregate = {
+      currency: "MYR",
+      donorPiiIncluded: false,
+      confirmedCount: r.confirmedCount,
+      confirmedRm: r.confirmedRm,
+      unmatchedCount: r.unmatchedCount,
+      pets: r.pets.map((pet) => ({
+        petId: pet.petId,
+        known: pet.known,
+        confirmedCount: pet.confirmedCount,
+        confirmedRm: pet.confirmedRm,
+        unmatchedCount: pet.unmatchedCount,
+      })),
+    };
+    downloadBlob(
+      "confirmed_totals.json",
+      new Blob([JSON.stringify(aggregate, null, 2)], { type: "application/json" }),
+    );
+    setStatus("bank-status", "Aggregate-only confirmed_totals.json downloaded (zero donor PII).", "ok");
+  });
+}
+
+function runBankReconcile(csvText) {
+  const result = reconcileBankStatementCsv(csvText, state.listings);
+  state.bank.result = result;
+  renderBank();
+  setStatus(
+    "bank-status",
+    `Reconciled ${result.rows.length} statement rows locally · ${result.confirmedCount} confirmed receipts (${formatMoney(
+      result.confirmedRm,
+    )}) · ${result.unmatchedCount} unmatched · zero donor PII retained.`,
+    result.confirmedCount > 0 ? "ok" : "",
+  );
+}
+
+function renderBank() {
+  const result = state.bank.result;
+  const summary = document.getElementById("bank-summary");
+  const body = document.getElementById("bank-body");
+  const comparison = document.getElementById("bank-comparison");
+  if (!summary || !body) {
+    return;
+  }
+  if (!result) {
+    summary.replaceChildren();
+    body.replaceChildren();
+    if (comparison) {
+      comparison.replaceChildren();
+    }
+    return;
+  }
+  summary.replaceChildren(
+    summaryItem("Confirmed receipts", String(result.confirmedCount)),
+    summaryItem("Confirmed total", formatMoney(result.confirmedRm)),
+    summaryItem("Unmatched rows", String(result.unmatchedCount)),
+    summaryItem("Total statement rows", String(result.rows.length)),
+    summaryItem("Donor PII in output", result.summary.donorPiiIncluded ? "yes" : "no"),
+  );
+  renderBankComparison();
+  body.replaceChildren();
+  if (result.rows.length === 0) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 6;
+    td.textContent = "No statement rows found.";
+    tr.append(td);
+    body.append(tr);
+    return;
+  }
+  for (const row of result.rows) {
+    const tr = document.createElement("tr");
+    tr.append(
+      cell("numeric", row.date || "—", "Date"),
+      cell("", row.petId ?? "—", "Pet / reference"),
+      cell("", row.tag ?? "—", "Tag"),
+      cell("numeric", formatMoney(row.amountRm), "Amount (RM)"),
+      cell("", row.matched ? "Matched" : "Unmatched", "Status"),
+      cell("", row.reason ?? "—", "Reason"),
+    );
+    body.append(tr);
+  }
+}
+
+function renderBankComparison() {
+  const comparison = document.getElementById("bank-comparison");
+  if (!comparison) {
+    return;
+  }
+  const result = state.bank.result;
+  const confirmedCount = result ? result.confirmedCount : 0;
+  const confirmedRm = result ? result.confirmedRm : 0;
+  comparison.replaceChildren(
+    summaryItem("Shelter-confirmed receipts", `${confirmedCount} · ${formatMoney(confirmedRm)}`),
+    summaryItem("Gallery support clicks (unconfirmed)", String(state.supportClicks)),
+    summaryItem("Confirmed money from clicks", formatMoney(0)),
+    summaryItem(
+      "Interpretation",
+      "Clicks are never money. Only matched bank statement rows count as confirmed receipts.",
+    ),
+  );
+}
+
+function renderThreatDefaults() {
+  renderBankComparison();
+  renderThreatMatrixNote();
+}
+
+function renderThreatMatrixNote() {
+  /* The threat matrix is authored statically in index.html; nothing to inject. */
+}
 
 function bindTrustButtons() {
   const handlers = {
@@ -940,7 +2741,7 @@ function bindTrustButtons() {
       state.ledger = createLedger();
       state.imageHashes = [];
       renderTrust();
-      setTrustStatus("Ledger cleared. Pool, session caps, and anomaly log reset.", "ok");
+      setStatus("trust-status", "Harness ledger cleared. Pool, session caps, and anomaly log reset.", "ok");
     },
   };
   for (const [id, handler] of Object.entries(handlers)) {
@@ -950,7 +2751,7 @@ function bindTrustButtons() {
         try {
           handler();
         } catch (error) {
-          setTrustStatus(error instanceof Error ? error.message : String(error), "error");
+          setStatus("trust-status", error instanceof Error ? error.message : String(error), "error");
         }
       });
     }
@@ -990,9 +2791,10 @@ function simulateDuplicate() {
     timestamp: state.trustClock,
   });
   renderTrust();
-  setTrustStatus(
+  setStatus(
+    "trust-status",
     registration.duplicate
-      ? `Duplicate detected: Hamming ${registration.distance} between ${hashA} and ${hashB} (threshold ${PHASH_HAMMING_THRESHOLD}). Second upload rejected.`
+      ? `Duplicate detected: Hamming ${registration.distance} between ${hashA} and ${hashB} (threshold ${PHASH_HAMMING_THRESHOLD}). Second upload rejected by the harness.`
       : `Hashes differ by ${registration.distance} bits; no duplicate flagged.`,
     registration.duplicate ? "ok" : "error",
   );
@@ -1014,7 +2816,8 @@ function simulateBot() {
   }
   renderTrust();
   const blocked = outcomes.filter((outcome) => !outcome.accepted);
-  setTrustStatus(
+  setStatus(
+    "trust-status",
     `Bot burst: ${outcomes.length - blocked.length} accepted, ${blocked.length} blocked (${blocked
       .map((outcome) => reasonText(outcome.reason))
       .join(", ") || "none"}).`,
@@ -1031,21 +2834,26 @@ function simulateHuman() {
     timestamp: state.trustClock,
   });
   renderTrust();
-  setTrustStatus(
+  setStatus(
+    "trust-status",
     decision.accepted
-      ? `Human donor accepted: $${decision.amountUsd.toFixed(2)}. Pool remaining $${decision.poolRemainingUsd.toFixed(2)}.`
-      : `Human donor blocked: ${reasonText(decision.reason)}.`,
+      ? `Human donor accepted by harness: $${decision.amountUsd.toFixed(2)}. Pool remaining $${decision.poolRemainingUsd.toFixed(2)}.`
+      : `Human donor blocked by harness: ${reasonText(decision.reason)}.`,
     decision.accepted ? "ok" : "error",
   );
 }
 
-function setTrustStatus(message, tone) {
-  const status = document.getElementById("trust-status");
-  if (!status) {
-    return;
-  }
-  status.textContent = message;
-  status.dataset.tone = tone;
+function reasonText(reason) {
+  const map = {
+    invalid_amount: "amount outside the accepted range",
+    amount_over_cap: "single-pledge cap of $500 exceeded",
+    duplicate_listing: "duplicate photo hash already registered",
+    velocity_burst: "automated pledge burst detected",
+    rate_limited: "five pledges inside one minute",
+    daily_cap: "per-session daily cap reached",
+    pool_exhausted: "sponsor pool protection engaged",
+  };
+  return map[reason] ?? "policy rejection";
 }
 
 function renderTrust() {
@@ -1053,8 +2861,8 @@ function renderTrust() {
   const target = document.getElementById("trust-summary");
   if (target) {
     target.replaceChildren(
-      summaryItem("Accepted pledges", String(summary.pledges)),
-      summaryItem("Accepted value", formatUsd(summary.acceptedUsd)),
+      summaryItem("Accepted harness pledges", String(summary.pledges)),
+      summaryItem("Accepted harness value", formatUsd(summary.acceptedUsd)),
       summaryItem("Pool used", formatUsd(summary.poolUsedUsd)),
       summaryItem("Pool remaining", formatUsd(Math.max(0, summary.poolCapUsd - summary.poolUsedUsd))),
       summaryItem("Anomalies", String(summary.anomalies)),
@@ -1089,137 +2897,409 @@ function renderTrust() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Costs & validation                                                         */
+/* Tab 4 — Science, costs, benchmark, chart                                    */
 /* -------------------------------------------------------------------------- */
 
 function renderCosts() {
-  renderCvTable();
-  renderLeakageSummary();
-  renderCostCalculator();
+  renderBenchmarkTable();
+  renderLeakageProof();
+  renderSubgroups();
+  renderDoseResponse();
+  renderCaptureChart();
+  renderBudget();
 }
 
-function renderCvTable() {
-  const body = document.getElementById("cv-body");
-  if (!body || !state.meta) {
+function fixed(value, digits = 4) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(digits) : "—";
+}
+
+function renderBenchmarkTable() {
+  const head = document.getElementById("benchmark-head");
+  const body = document.getElementById("benchmark-body");
+  if (!head || !body || !state.meta) {
     return;
   }
+  const ladder = state.meta.benchmark_ladder ?? {};
+  const base100 = Number(ladder.B0_random_prevalence?.speed4_100d?.prevalence ?? 0.279931) * 100;
+  const base30 = Number(ladder.B0_random_prevalence?.speed3_30d?.prevalence ?? 0.497299) * 100;
+  head.replaceChildren();
+  const row1 = document.createElement("tr");
+  row1.className = "benchmark-group-row";
+  const modelHead = document.createElement("th");
+  modelHead.scope = "col";
+  modelHead.rowSpan = 2;
+  modelHead.textContent = "Model / ladder step";
+  const group100 = document.createElement("th");
+  group100.scope = "colgroup";
+  group100.colSpan = 5;
+  group100.textContent = `Speed == 4 (>100d) · primary · ${base100.toFixed(1)}% base`;
+  const group30 = document.createElement("th");
+  group30.scope = "colgroup";
+  group30.colSpan = 4;
+  group30.textContent = `Speed >= 3 (>30d) · secondary · ${base30.toFixed(1)}% base`;
+  row1.append(modelHead, group100, group30);
+  head.append(row1);
+
+  const row2 = document.createElement("tr");
+  for (const label of ["AUC", "PR-AUC", "Brier", "Pooled 20%", "Shelter 20%"]) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = label;
+    row2.append(th);
+  }
+  for (const label of ["AUC", "PR-AUC", "Brier", "Shelter 20%"]) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = label;
+    row2.append(th);
+  }
+  head.append(row2);
+
   body.replaceChildren();
-  const metrics = state.meta.cv_metrics ?? {};
-  for (const tag of ["intake_only", "full_offline"]) {
-    const entry = metrics[tag];
-    if (!entry) {
-      continue;
+  for (const [key, entry] of Object.entries(ladder)) {
+    const s100 = entry.speed4_100d ?? {};
+    const s30 = entry.speed3_30d ?? {};
+    const ws100 = s100.within_shelter?.top_20pct;
+    const ws30 = s30.within_shelter?.top_20pct;
+    const tr = document.createElement("tr");
+    if (entry.deployed_in_browser) {
+      tr.className = "deployed-row";
     }
-    const tr = document.createElement("tr");
+    const label = document.createElement("th");
+    label.scope = "row";
+    label.textContent = `${key.replace(/_/g, " ")} · ${entry.label}${entry.deployed_in_browser ? " · shipped" : ""}`;
+    tr.append(label);
     tr.append(
-      cell("", tag === "intake_only" ? "intake_only (no post-outcome data)" : "full_offline", "Feature set"),
-      cell("numeric", fixed(entry.qwk_rounded_raw), "QWK rounded"),
-      cell("numeric", fixed(entry.qwk_oof_optimized), "QWK full-OOF"),
-      cell("numeric", fixed(entry.qwk_nested_oof), "QWK nested"),
-      cell("numeric", fixed(entry.auc_wait_gt_30d), "ROC-AUC"),
-      cell("numeric", fixed(entry.brier_raw), "Brier"),
-      cell("numeric", String(entry.text_leak_report?.flagged_rows ?? 0), "Leak-flagged rows"),
-    );
-    body.append(tr);
-  }
-  const mm = metrics.ironwood_multimodal;
-  if (mm?.intake_only_multimodal) {
-    const im = mm.intake_only_multimodal;
-    const tr = document.createElement("tr");
-    tr.append(
-      cell("", "intake_only + Ironwood vision (SigLIP+DINOv2)", "Feature set"),
-      cell("numeric", "—", "QWK rounded"),
-      cell("numeric", fixed(im.qwk_oof_optimized), "QWK full-OOF"),
-      cell("numeric", fixed(im.qwk_nested_oof), "QWK nested"),
-      cell("numeric", fixed(im.auc_not_adopted_100d), "ROC-AUC"),
-      cell("numeric", fixed(im.brier_not_adopted_100d), "Brier"),
-      cell("numeric", "0 leak folds", "Leak-flagged rows"),
-    );
-    body.append(tr);
-  }
-  if (mm?.full_offline_multimodal) {
-    const fm = mm.full_offline_multimodal;
-    const tr = document.createElement("tr");
-    tr.append(
-      cell("", "full_offline + Ironwood vision (benchmark)", "Feature set"),
-      cell("numeric", "—", "QWK rounded"),
-      cell("numeric", fixed(fm.qwk_oof_optimized), "QWK full-OOF"),
-      cell("numeric", fixed(fm.qwk_nested_oof), "QWK nested"),
-      cell("numeric", fixed(fm.auc_wait_gt_30d), "ROC-AUC"),
-      cell("numeric", fixed(fm.brier_wait_gt_30d), "Brier"),
-      cell("numeric", "0 leak folds", "Leak-flagged rows"),
-    );
-    body.append(tr);
-  }
-  const pawTeacher = metrics.pawpularity?.ironwood_teacher;
-  const pawStudent = metrics.pawpularity?.browser_student_mobilenetv3;
-  const paw = pawStudent ?? metrics.pawpularity?.blend;
-  if (paw) {
-    const tr = document.createElement("tr");
-    const shipped =
-      resolvePawpularitySource(state.meta, {
-        onnxAvailable: state.engine.mode === "onnx" && Boolean(state.engine.paw),
-      }) === "vision-onnx";
-    tr.append(
+      cell("numeric", fixed(s100.roc_auc), "Speed==4 AUC"),
+      cell("numeric", fixed(s100.pr_auc), "Speed==4 PR-AUC"),
+      cell("numeric", fixed(s100.brier), "Speed==4 Brier"),
+      cell("numeric", fixed(s100.pooled_top20_precision), "Speed==4 Top-20% peak"),
       cell(
-        "",
-        shipped
-          ? "pawpularity [1,100] (MobileNetV3 int8 shipped)"
-          : "pawpularity [1,100] (vision ONNX gated)",
-        "Feature set",
+        "numeric",
+        ws100
+          ? `${(Number(ws100.model_rate ?? ws100.oldest_animal_age_rate ?? ws100.random_rate) * 100).toFixed(1)}%`
+          : key === "B0_random_prevalence"
+            ? `${(Number(ladder.B1_oldest_animal_age?.speed4_100d?.within_shelter?.top_20pct?.random_rate ?? 0.195351) * 100).toFixed(1)}% (random)`
+            : "—",
+        "Speed==4 WS Top-20% capture",
       ),
-      cell("numeric", `RMSE ${paw.rmse.toFixed(2)}`, "QWK rounded"),
-      cell("numeric", pawTeacher ? `Teacher rho ${pawTeacher.spearman.toFixed(3)}` : `MAE ${paw.mae.toFixed(3)}`, "QWK full-OOF"),
-      cell("numeric", `Student rho ${paw.spearman.toFixed(3)}`, "QWK nested"),
-      cell("numeric", "0.6422 (vis)", "ROC-AUC"),
-      cell("numeric", "—", "Brier"),
-      cell("numeric", "3.89 MB int8", "Leak-flagged rows"),
+      cell("numeric", fixed(s30.roc_auc), "Speed>=3 AUC"),
+      cell("numeric", fixed(s30.pr_auc), "Speed>=3 PR-AUC"),
+      cell("numeric", fixed(s30.brier), "Speed>=3 Brier"),
+      cell(
+        "numeric",
+        ws30
+          ? `${(Number(ws30.model_rate ?? ws30.oldest_animal_age_rate ?? ws30.random_rate) * 100).toFixed(1)}%`
+          : key === "B0_random_prevalence"
+            ? `${(Number(ladder.B1_oldest_animal_age?.speed3_30d?.within_shelter?.top_20pct?.random_rate ?? 0.459779) * 100).toFixed(1)}% (random)`
+            : "—",
+        "Speed>=3 WS Top-20% capture",
+      ),
     );
     body.append(tr);
   }
 }
 
-function fixed(value) {
-  const number = Number(value);
-  return Number.isFinite(number) ? number.toFixed(4) : "—";
+function renderCaptureChart() {
+  const target = document.getElementById("capture-chart");
+  if (!target || !state.meta) {
+    return;
+  }
+  const ladder = state.meta.benchmark_ladder ?? {};
+  const b1 = ladder.B1_oldest_animal_age?.speed4_100d?.within_shelter?.top_20pct ?? {};
+  const b5 = ladder.B5_deployed_fusion_int8?.speed4_100d?.within_shelter?.top_20pct ?? {};
+  const b6 = ladder.B6_offline_multimodal_teacher?.speed4_100d?.within_shelter?.top_20pct ?? {};
+  const bars = [
+    { label: "Random", value: Number(b1.random_rate ?? 0.195351) * 100 },
+    { label: "Oldest-Animal Age", value: Number(b1.oldest_animal_age_rate ?? 0.271511) * 100 },
+    { label: "Shipped 3.9 MB Fusion int8", value: Number(b5.model_rate ?? 0.33652) * 100 },
+    { label: "Offline Teacher", value: Number(b6.model_rate ?? 0.3703) * 100 },
+  ];
+  const maxValue = Math.max(...bars.map((bar) => bar.value), 1);
+  const axisMax = Math.ceil(maxValue / 5) * 5 + 5;
+  const svgNs = "http://www.w3.org/2000/svg";
+  target.replaceChildren();
+  const width = 680;
+  const height = 300;
+  const left = 170;
+  const right = 40;
+  const top = 20;
+  const bottom = 46;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const svg = document.createElementNS(svgNs, "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute(
+    "aria-label",
+    `Bar chart of 507-shelter within-shelter Top-20% long-stay capture: ${bars
+      .map((bar) => `${bar.label} ${bar.value.toFixed(1)} percent`)
+      .join(", ")}`,
+  );
+  svg.setAttribute("class", "capture-svg");
+
+  const axis = document.createElementNS(svgNs, "line");
+  axis.setAttribute("x1", String(left));
+  axis.setAttribute("y1", String(top + plotHeight));
+  axis.setAttribute("x2", String(left + plotWidth));
+  axis.setAttribute("y2", String(top + plotHeight));
+  axis.setAttribute("class", "chart-axis");
+  svg.append(axis);
+
+  const yAxis = document.createElementNS(svgNs, "line");
+  yAxis.setAttribute("x1", String(left));
+  yAxis.setAttribute("y1", String(top));
+  yAxis.setAttribute("x2", String(left));
+  yAxis.setAttribute("y2", String(top + plotHeight));
+  yAxis.setAttribute("class", "chart-axis");
+  svg.append(yAxis);
+
+  for (let tick = 0; tick <= axisMax; tick += 10) {
+    const x = left + (tick / axisMax) * plotWidth;
+    const grid = document.createElementNS(svgNs, "line");
+    grid.setAttribute("x1", String(x));
+    grid.setAttribute("y1", String(top));
+    grid.setAttribute("x2", String(x));
+    grid.setAttribute("y2", String(top + plotHeight));
+    grid.setAttribute("class", "chart-grid");
+    svg.append(grid);
+    const label = document.createElementNS(svgNs, "text");
+    label.setAttribute("x", String(x));
+    label.setAttribute("y", String(top + plotHeight + 22));
+    label.setAttribute("text-anchor", "middle");
+    label.setAttribute("class", "chart-tick");
+    label.textContent = `${tick}%`;
+    svg.append(label);
+  }
+
+  const slot = plotHeight / bars.length;
+  bars.forEach((bar, index) => {
+    const y = top + index * slot + slot * 0.16;
+    const barHeight = slot * 0.64;
+    const barWidth = Math.max(0, (bar.value / axisMax) * plotWidth);
+    const label = document.createElementNS(svgNs, "text");
+    label.setAttribute("x", String(left - 12));
+    label.setAttribute("y", String(y + barHeight / 2 + 4));
+    label.setAttribute("text-anchor", "end");
+    label.setAttribute("class", "chart-label");
+    label.textContent = bar.label;
+    svg.append(label);
+    const rect = document.createElementNS(svgNs, "rect");
+    rect.setAttribute("x", String(left));
+    rect.setAttribute("y", String(y));
+    rect.setAttribute("width", String(barWidth));
+    rect.setAttribute("height", String(barHeight));
+    rect.setAttribute("rx", "4");
+    rect.setAttribute("class", index === 2 ? "chart-bar chart-bar-highlight" : "chart-bar");
+    svg.append(rect);
+    const value = document.createElementNS(svgNs, "text");
+    value.setAttribute("x", String(left + barWidth + 8));
+    value.setAttribute("y", String(y + barHeight / 2 + 4));
+    value.setAttribute("class", "chart-value");
+    value.textContent = `${bar.value.toFixed(1)}%`;
+    svg.append(value);
+  });
+
+  target.append(svg);
+  const caption = document.getElementById("capture-caption");
+  if (caption) {
+    caption.textContent = `507-shelter within-shelter Top-20% long-stay capture (cohort base ${(
+      Number(b1.random_rate ?? 0.195351) * 100
+    ).toFixed(1)}% random): Random ${bars[0].value.toFixed(1)}% vs Oldest-Animal Age ${bars[1].value.toFixed(
+      1,
+    )}% vs Shipped Fusion int8 ${bars[2].value.toFixed(1)}% vs Offline Teacher ${bars[3].value.toFixed(1)}%.`;
+  }
 }
 
-function renderLeakageSummary() {
+function renderLeakageProof() {
   const target = document.getElementById("leakage-summary");
   if (!target || !state.meta) {
     return;
   }
-  const audit = state.meta.isolation_audit ?? {};
-  const folds = audit.folds ?? {};
-  const phash = audit.phash ?? {};
-  const leak = state.meta.cv_metrics?.intake_only?.text_leak_report ?? {};
+  const proof = state.meta.leakage_proof ?? {};
   target.replaceChildren(
-    summaryItem("Rows", String(audit.rows ?? "—")),
-    summaryItem("Rescuers", String(audit.unique_rescuers ?? "—")),
-    summaryItem("Group leak folds", String(folds.group_leak_folds ?? "—")),
-    summaryItem("pHash leak folds", String(folds.phash_leak_folds ?? "—")),
-    summaryItem("Duplicate photos", String(phash.duplicate_pairs ?? "—")),
-    summaryItem("Blocklist hits", String(leak.flagged_rows ?? 0)),
-    summaryItem("Dropped n-grams", String(leak.dropped_ngram_total ?? 0)),
-    summaryItem("Folds", String(folds.folds ?? "—")),
+    summaryItem("Naive KFold AUC", fixed(proof.naive_kfold_lgbm_speed4_auc)),
+    summaryItem("Grouped KFold AUC", fixed(proof.grouped_kfold_lgbm_speed4_auc)),
+    summaryItem(
+      "Inflation prevented",
+      `+${fixed(proof.leakage_inflation_delta_auc)} AUC`,
+    ),
+    summaryItem("Rescuer overlap folds", String(proof.rescuer_overlap_across_folds ?? 0)),
+    summaryItem("Cross-fold pHash pairs", String(proof.phash_cross_fold_le8 ?? 0)),
+    summaryItem("Near-duplicate pairs", String(proof.near_phash_pairs_le8_within_adoption ?? 0)),
   );
 }
 
-function renderCostCalculator() {
-  const target = document.getElementById("cost-summary");
-  if (!target) {
+function renderSubgroups() {
+  const body = document.getElementById("subgroup-body");
+  if (!body || !state.meta) {
     return;
   }
-  const users = Math.max(100, formNumber("cost-users", 1000));
-  const donation = Math.max(1, formNumber("cost-donation", 18));
-  const conversion = Math.max(0, Math.min(100, formNumber("cost-conversion", 6))) / 100;
-  const model = computeCostModel(users, donation, conversion);
+  body.replaceChildren();
+  const subgroups = state.meta.subgroup_error_analysis ?? {};
+  for (const [key, entry] of Object.entries(subgroups)) {
+    const tr = document.createElement("tr");
+    if (key === "shelter_20plus_pets") {
+      tr.className = "highlight-row";
+    }
+    const label = document.createElement("th");
+    label.scope = "row";
+    label.textContent = key === "shelter_20plus_pets" ? "20+ pet shelters (highlighted)" : key.replace(/_/g, " ");
+    tr.append(
+      label,
+      cell("numeric", String(entry.n ?? "—"), "Rows"),
+      cell("numeric", `${(Number(entry.speed4_prev ?? 0) * 100).toFixed(1)}%`, ">100d base"),
+      cell("numeric", fixed(entry.speed4_auc), "Speed == 4 AUC"),
+      cell("numeric", fixed(entry.speed4_brier), "Speed == 4 Brier"),
+      cell("numeric", fixed(entry.speed3_auc), "Speed >= 3 AUC"),
+    );
+    body.append(tr);
+  }
+}
+
+function renderDoseResponse() {
+  const target = document.getElementById("dose-summary");
+  if (!target || !state.meta) {
+    return;
+  }
+  const dose = state.meta.photo_dose_response ?? {};
   target.replaceChildren(
-    summaryItem("Inference / 1k", formatUsd(model.inferenceCostPer1k)),
-    summaryItem("Database / 1k", formatUsd(model.dbCostPer1k)),
-    summaryItem("CDN / month", formatUsd(model.cdnMonthlyUsd)),
-    summaryItem("Hosting / 1k users", `$${model.costPer1kUsersUsd.toFixed(4)}`),
-    summaryItem("Funds raised", formatUsd(model.fundsRaisedUsd)),
-    summaryItem("Net margin", formatUsd(model.netMarginUsd)),
+    summaryItem("Images measured", String(dose.n_images ?? 14)),
+    summaryItem("Pawpularity noise SD", `${dose.noise_floor_sd_paw ?? 0.118} pts`),
+    summaryItem("Cover tie threshold", `${dose.cover_picker_tie_threshold_paw ?? 1.5} pts`),
+    summaryItem("Blur mean delta", `${dose.blur_mean_delta_paw ?? -1.277} pts`),
+    summaryItem("Enhance on dim photos", `${dose.enh_on_dim_mean_delta_paw ?? -0.512} pts`),
+    summaryItem("Enhance on dim risk", `${dose.enh_on_dim_mean_delta_risk ?? -0.0053}`),
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tab 4 — Budget economics                                                    */
+/* -------------------------------------------------------------------------- */
+
+const BUDGET_SCENARIOS = Object.freeze({
+  zero: { handoff: 8, completion: 0, gift: 20, fee: 2.5, minutes: 30, hourly: 22, users: 1000, cached: 60 },
+  conservative: { handoff: 4, completion: 15, gift: 15, fee: 2.5, minutes: 30, hourly: 22, users: 1000, cached: 60 },
+  base: { handoff: 8, completion: 25, gift: 20, fee: 2.5, minutes: 30, hourly: 22, users: 1000, cached: 60 },
+  optimistic: { handoff: 12, completion: 35, gift: 30, fee: 2.5, minutes: 30, hourly: 22, users: 1000, cached: 60 },
+});
+
+function bindBudget() {
+  const form = document.getElementById("budget-form");
+  form?.addEventListener("input", () => {
+    renderBudget();
+    markScenarioPressed(null);
+  });
+  form?.addEventListener("submit", (event) => event.preventDefault());
+  for (const [id, scenario] of [
+    ["scenario-zero", "zero"],
+    ["scenario-conservative", "conservative"],
+    ["scenario-base", "base"],
+    ["scenario-optimistic", "optimistic"],
+  ]) {
+    document.getElementById(id)?.addEventListener("click", () => applyScenario(scenario));
+  }
+}
+
+function markScenarioPressed(active) {
+  for (const [id, scenario] of [
+    ["scenario-zero", "zero"],
+    ["scenario-conservative", "conservative"],
+    ["scenario-base", "base"],
+    ["scenario-optimistic", "optimistic"],
+  ]) {
+    document.getElementById(id)?.setAttribute("aria-pressed", scenario === active ? "true" : "false");
+  }
+}
+
+function applyScenario(name) {
+  const preset = BUDGET_SCENARIOS[name];
+  if (!preset) {
+    return;
+  }
+  const set = (id, value) => {
+    const node = document.getElementById(id);
+    if (node) {
+      node.value = String(value);
+    }
+  };
+  set("budget-users", preset.users);
+  set("budget-handoff", preset.handoff);
+  set("budget-completion", preset.completion);
+  set("budget-gift", preset.gift);
+  set("budget-fee", preset.fee);
+  set("budget-minutes", preset.minutes);
+  set("budget-hourly", preset.hourly);
+  set("budget-cached", preset.cached);
+  markScenarioPressed(name);
+  renderBudget();
+}
+
+function readBudgetInputs() {
+  return {
+    activeUsers: formNumber("budget-users", 1000),
+    handoffRate: formNumber("budget-handoff", 8) / 100,
+    completionRate: formNumber("budget-completion", 25) / 100,
+    avgGiftRm: formNumber("budget-gift", 20),
+    processingFeePct: formNumber("budget-fee", 2.5),
+    staffMinutesPerWeek: formNumber("budget-minutes", 30),
+    hourlyRateRm: formNumber("budget-hourly", 22),
+    modelTransferMb: 3.9,
+    cachedReturnShare: formNumber("budget-cached", 60) / 100,
+  };
+}
+
+function renderBudget() {
+  const summary = document.getElementById("budget-summary");
+  if (!summary) {
+    return;
+  }
+  const econ = computeBudgetEconomics(readBudgetInputs());
+  summary.replaceChildren(
+    summaryItem("Gross gifts", formatMoney(econ.revenue.grossGiftRm)),
+    summaryItem("Payment rail fee", `${formatMoney(econ.revenue.processingFeeRm)} (${econ.revenue.processingFeePct}%)`),
+    summaryItem("Optional staff labor", formatMoney(econ.costs.staffLaborRm)),
+    summaryItem("Net shelter proceeds", formatMoney(econ.netShelterProceedsRm)),
+    summaryItem("Monthly hosting", formatUsd(econ.hosting.monthlyHostingUsd)),
+    summaryItem("Hosted-API savings", formatUsd(econ.hostedApiComparison.savingsUsd)),
+  );
+  const breakdown = document.getElementById("budget-breakdown");
+  if (breakdown) {
+    breakdown.replaceChildren(
+      summaryItem("Handoffs", String(econ.funnel.handoffs)),
+      summaryItem("Completed gifts", String(econ.funnel.completedGifts)),
+      summaryItem("Gross gift RM", formatMoney(econ.revenue.grossGiftRm)),
+      summaryItem("Net after fees RM", formatMoney(econ.revenue.netAfterFeesRm)),
+      summaryItem("Staff minutes / month", String(econ.costs.staffMinutesMonthly)),
+      summaryItem("Net proceeds RM", formatMoney(econ.netShelterProceedsRm)),
+    );
+  }
+  const hosting = document.getElementById("budget-hosting");
+  if (hosting) {
+    hosting.replaceChildren(
+      summaryItem("Cold-load transfer / month", `${econ.hosting.transferGbPerMonth.toFixed(2)} GB`),
+      summaryItem("GitHub Pages allowance", `${econ.hosting.githubPagesGbPerMonth} GB/mo`),
+      summaryItem(
+        "Within GitHub allowance",
+        econ.hosting.withinGitHubPagesAllowance ? "yes" : "no — use Cloudflare Pages",
+      ),
+      summaryItem("Cloudflare Pages unlimited", econ.hosting.cloudflarePagesUnlimited ? "yes" : "no"),
+      summaryItem("Monthly hosting USD", formatUsd(econ.hosting.monthlyHostingUsd)),
+      summaryItem("Per new visitor", `${(econ.hosting.transferGbPerNewVisitor * 1024).toFixed(2)} MB`),
+    );
+  }
+  const comparison = document.getElementById("budget-comparison");
+  if (comparison) {
+    comparison.replaceChildren(
+      summaryItem("On-device int8 inference", formatUsd(econ.hostedApiComparison.localMonthlyUsd)),
+      summaryItem("Self-hosted GPU", formatUsd(econ.hostedApiComparison.selfHostedMonthlyUsd)),
+      summaryItem("Hosted API equivalent", formatUsd(econ.hostedApiComparison.hostedApiMonthlyUsd)),
+      summaryItem("Savings / month", formatUsd(econ.hostedApiComparison.savingsUsd)),
+    );
+  }
+  const zeroNote = document.getElementById("budget-zero-note");
+  if (zeroNote) {
+    zeroNote.textContent = `Zero-Donation downside: ${formatMoney(econ.zeroDonation.netShelterProceedsRm)} net shelter proceeds (${econ.zeroDonation.note})`;
+  }
 }

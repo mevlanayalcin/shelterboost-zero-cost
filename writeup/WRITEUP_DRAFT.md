@@ -1,78 +1,72 @@
-# ShelterBoost Zero-Cost: Browser-Only Adoption Triage for Small Rescues at $0.00 Marginal Cost per 1,000 Users
+# ShelterBoost Zero-Cost v2.0 — Celebrate Your Pet. Help Another Get Noticed.
 
-**Tags:** `tabular`, `onnx`, `webapp`, `calibration`, `grouped-validation`, `socialimpact`, `budget-deployment`
+**Tags:** `onnx`, `webapp`, `multimodal`, `calibration`, `grouped-validation`, `socialimpact`, `budget-deployment`
 
-## Problem & Funding Path
+## The Hook & What Ships Today
 
-Small rescues triage PetFinder.my listings with no cheap, offline-first way to rank pets by likely time-to-adoption. ShelterBoost Zero-Cost is built strictly on the supplied PetFinder.my starter datasets (14,993 profiles, 5,595 rescuers), with zero live scraping and 100% synthetic demo listings. It is a static web app — no server, no database, no API keys — that scores a rescue-intake listing from 29 deployable fields: the data a shelter actually has at intake, excluding post-outcome columns (`Quantity`, `Fee`, `VideoAmt`, `PhotoAmt`).
+**Celebrate your pet. Help another get noticed.** A supporter uploads a photo of their own pet, turns it into a shareable 1080×1350 keepsake card, and the same card pairs that pet with an overlooked shelter animal that needs visibility. The shelter receives a direct handoff link plus an optional `.ics` monthly reminder, and every campaign uses a copyable `SB-<PETID>-<TAG>` reference code.
 
-The product has four tabs. **Priority Queue** ranks pets by `P(wait > 30d)` and allocates sponsor attention under an explicit 25% per-pet cap; that cap prevents a single high-risk listing from absorbing an entire sponsor pool. The pledge flow is labeled `SIMULATION`, not a real payment. **Intake & Photo Diagnostic** scores an unseen listing, offers a Malaysian `StateID` dropdown (`41324–41415`), computes browser-side Canvas photo metrics, runs a 64-bit DCT pHash duplicate check, and shows what-if sensitivity tips. **Anti-Abuse Trust Ledger** combines a sliding-window rate limiter, velocity burst detector, pHash `Hamming <= 8` duplicate rejection, a daily cap, and a pool cap — with an explicit note that production payouts would require server-side enforcement. **Costs & Validation** carries the unit economics and a visible Limitations section.
+Behind the card is the deployed stack, tested at zero server cost:
 
-Funding path: a zero-marginal-cost public tool for shelters, paired with an optional donor-facing pledge flow. The scenario economics are illustrative and editable in the UI, not measured revenue.
+- **Shipped browser fusion (`3.90 MB`, Tabular int8 + MobileNetV3-Small Vision int8):** within-shelter Top-20% precision **`33.65%`** across **507 held-out shelters** — **`+6.50 pp` (`1.24×`)** over oldest-animal-first and **`+14.12 pp` (`1.72×`)** over random order. On shelters with 20+ listings, `Speed == 4` AUC is **`0.7711`** (Brier `0.1330`).
+- **Offline multimodal teacher** (Ironwood TPU v7x: SigLIP-SO400M-384 + DINOv2-Large + SVD64): strict nested **QWK `0.4368`**, `Speed == 4` **AUC `0.7756`**, within-shelter Top-20% **`37.03%`**.
+- **Reproducible local-first product:** four accessible tabs — Lend Your Spotlight, Shelter Studio & Photo Coach, Verification & Bank Reconciliation, Science/Costs/Pilot — running ONNX Runtime Web WASM, service-worker caching, and zero API keys.
 
-## Data Science & Zero-Leakage Validation
+No raw Competition Data is bundled, no live `petfinder.my` requests occur, and all 12 demo listings are synthetic.
 
-Two leak vectors were closed on the real starter data:
+## Zero-Leakage Validation
 
-1. **Group leakage.** Union-find connected components unite pets sharing a `RescuerID` OR a near-duplicate photo (`118` duplicate pairs at `Hamming <= 8`; `0` spanning clusters). `StratifiedGroupKFold(n_splits=5)` reports `group_leak_folds=0`, `phash_leak_folds=0`, `cross_fold_phash_pairs=0`.
-2. **Text leakage.** An in-fold `TextLeakScrubber` blocklist regex strips post-outcome terms (`adopted`, `reserved`, `home found`, `rehomed`, `urgent`, `fostered out`, etc.), flagging `1,460 / 14,993` rows (`9.74%`). A subsequent in-fold TF-IDF (1,2)-gram filter for `|Pearson corr| > 0.15` dropped `0` additional n-grams.
+Two leak vectors were closed on the 14,993-row starter data (`5,595` rescuers):
 
-Model: a 4-family teacher ensemble (`LightGBM`, `XGBoost`, `CatBoost`, `Ridge`) with multi-start Powell/Nelder-Mead nested-OOF QWK threshold optimization. On **Google Ironwood TPU v7x** (`$0.00` shared community slot, 16 TensorCores), we extracted frozen Apache-2.0 vision embeddings (`google/siglip-so400m-patch14-384`, PyTorch parity `cos_sim=0.999989`; `facebook/dinov2-large`, `cos_sim=0.999944`) plus in-fold scrubbed TF-IDF `SVD(64)` and strictly inner-OOF vision meta-features (`0` outer-fold leakage) on the exact same zero-leak `RescuerID + pHash` folds:
+1. **Group leakage.** Union-find clusters join pets sharing a `RescuerID` or a near-duplicate photo (`118` pairs at pHash Hamming `<= 8`, `0` spanning clusters). `StratifiedGroupKFold(5)` audits `group_leak_folds=0`, `phash_leak_folds=0`, `cross_fold_phash_pairs=0`, `rescuer_overlap=0`.
+2. **Text leakage.** An in-fold blocklist scrubber strips outcome phrases (`adopted`, `reserved`, `home found`, `rehomed`, `urgent`, `fostered out`, etc.), flagging `1,460 / 14,993` rows (`9.74%`). An in-fold TF-IDF `|Pearson corr| > 0.15` filter dropped `0` extra n-grams.
 
-| Metric | Majority/random | `intake_only` tabular (Kaggle v4) | `intake_only` + Ironwood vision | `full_offline` + Ironwood vision |
-|---|---|---|---|---|
-| **QWK (strict nested OOF)** | **0.0000** | 0.3737 (0.3761 local) | **0.4368** (+0.0631) | **0.4507** |
-| QWK (full OOF) | — | 0.3823 | 0.4433 | 0.4550 |
-| `P(Speed == 4, >100d)` ROC-AUC (95% CI) | 0.5000 | 0.7434 (`[0.7347, 0.7521]`) | **0.7756** (`[0.7674, 0.7838]`) | — |
-| `P(Speed == 4)` PR-AUC / Brier | 0.280 / — | 0.5243 / 0.1708 | **0.5651 / 0.1620** | — |
-| Pooled top-20% long-stay lift (base 28.0%) | 1.00× (`28.0%`) | 2.02× (`[1.96×, 2.08×]`) | **2.15×** (`[2.09×, 2.21×]`) | — |
-| `P(wait > 30d, Speed >= 3)` ROC-AUC / Brier | 0.5000 / — | 0.6828 / 0.2244 (SVD64 tab) | **0.7242 / 0.2122** | **0.7286 / 0.2107** |
+**Leakage proof:** the same LightGBM target scored **`0.7679` AUC** under naive K-Fold versus **`0.7275`** under grouped `RescuerID + pHash` folds — **`+0.0404` AUC of inflated performance prevented**. Naive CV flatters a model that memorises rescuer style and duplicate photos; grouped CV is the only number reported below.
 
-Adding frozen Apache-2.0 Ironwood vision features lifted deployable `intake_only` strict nested QWK from `0.3737` (and `0.3589` on identical SVD64 folds) to **`0.4368`** (`+0.0631` to `+0.0779` QWK) and `full_offline` to **`0.4507`** with `rescuer_overlap=0` and `phash_cross_fold=0`. Pure vision embeddings alone (zero tabular or text fields) achieved `0.7116` OOF ROC-AUC on `P(wait > 30d)`.
+## Standardized Benchmark Ladder (All 8 Rows, Separate Targets)
 
-### Within-Shelter Fixed-Budget `top-K` Triage (Paired Cluster Bootstrap)
+All rows share the same held-out folds. `Speed == 4` = no adoption recorded by 100 days (prevalence `28.0%`, right-censored, primary target). `Speed >= 3` = no adoption recorded by 30 days (prevalence `49.7%`, secondary target). Columns never mix targets. `WS Top-20%` is within-shelter Top-20% precision across the 507 shelters with `>= 5` listings (`7,924` rows); `—` marks rows where that fixed-budget slice is not defined.
 
-Pooled metrics mix easy and hard shelters. To test how triage behaves inside an individual shelter with a fixed promotion budget, we evaluated strictly held-out OOF `intake_only` rankings across all **507 held-out `RescuerID`s** with `>= 5` listings (`7,924 / 14,993` profiles) using a **2,000-resample paired shelter-cluster bootstrap** (resampling shelters, not rows):
+| Row | Model | QWK (nested) | S4 AUC | S4 PR-AUC | S4 Brier | S4 WS Top-20% | S3 AUC | S3 PR-AUC | S3 Brier | S3 WS Top-20% |
+|---|---|---|---|---|---|---|---|---|---|---|
+| B0 | Random / prevalence | 0.0000 | 0.5000 | 0.2799 | 0.2016 | 19.54% | 0.5000 | 0.4973 | 0.2500 | 45.98% |
+| B1 | Oldest-animal-first (`Age`) | — | 0.6424 | 0.3679 | 0.1946 | 27.15% | 0.6046 | 0.5727 | 0.2436 | 53.73% |
+| B2 | 5-feature logistic regression | — | 0.6389 | 0.3641 | 0.1956 | 26.83% | 0.6111 | 0.5785 | 0.2424 | 54.56% |
+| B3 | Shipped tabular int8 (`6.7 KB`) | — | 0.7056 | 0.4797 | 0.1808 | 32.12% | 0.6665 | 0.6608 | 0.2311 | 60.48% |
+| B4 | Shipped vision int8 (`3.89 MB`, photo only) | — | 0.6590 | 0.4245 | 0.1918 | 28.81% | 0.6263 | 0.6087 | 0.2424 | 56.15% |
+| **B5** | **Shipped fusion int8 (`3.90 MB`)** | — | **0.7264** | **0.5081** | **0.1747** | **33.65%** | **0.6810** | **0.6747** | **0.2248** | **61.12%** |
+| B6 | Offline multimodal teacher (intake + SigLIP + DINOv2) | **0.4368** | 0.7756 | 0.5651 | 0.1620 | 37.03% | 0.7242 | 0.7174 | 0.2122 | 65.01% |
+| B7 | Offline full-listing upper bound | **0.4507** | 0.7709 | 0.5554 | 0.1680 | 34.48% | 0.7286 | 0.7207 | 0.2107 | — |
 
-| Fixed per-shelter budget (`Speed == 4` >100d) | Slots (`507` shelters) | ShelterBoost `intake_only` multimodal | Random order | Paired gain vs random (95% CI) | Oldest-first (`Age`) | Paired gain vs oldest (95% CI) |
-|---|---|---|---|---|---|---|
-| Top 20% / shelter | 1,569 | **36.02%** (tab: 33.72%) | 23.99% | **+12.03 pp** (`[+9.31, +14.91]`, **1.50×**) | 29.80% | **+6.23 pp** (`[+4.07, +8.57]`, **1.21×**) |
-| Top 2 slots / shelter | 1,014 | **36.09%** | 23.27% | **+12.82 pp** (`[+10.06, +15.48]`, **1.55×**) | 28.30% | **+7.79 pp** (`[+5.42, +10.45]`, **1.28×**) |
-| Top 3 slots / shelter | 1,521 | **33.53%** | 22.68% | **+10.85 pp** (`[+8.74, +12.95]`, **1.48×**) | 28.40% | **+5.13 pp** (`[+3.29, +7.03]`, **1.18×**) |
+B5 fusion uses `sigmoid(intercept + w_tab·logit(p_tab) + w_vis·logit(p_vis) + missing_photo_adjustment)` with `p100 <= p30` enforced. B5 calibration is tight: `ECE@10bin = 0.0077` (S4) and `0.0079` (S3). Subgroup errors remain visible (`no_photo` S4 AUC `0.5961` versus `has_photo` `0.7208`; cats `0.7067`, dogs `0.7433`).
 
-On `P(wait > 30d, Speed >= 3)` across the same 507 shelters, `intake_only` multimodal hit **`60.38%`** top-20% precision (`+14.72 pp` vs random, `+9.43 pp` vs oldest; tabular SVD64 baseline: `54.24%`). This benchmark is strictly observational: it confirms that fixed promotion slots land on historically long-stay pets more often than random or oldest-first order, without claiming causal donation lift. To measure live field behavior honestly, we pre-registered a 14-day, `1:1` within-shelter randomized pilot protocol (`writeup/SHELTER_PILOT_PROTOCOL.md`, async outreach to 1 shelter, Feb 10 onboarding cutoff, null/negative results published verbatim).
+## Vision Student & Photo Coach
 
-### Browser-Side ONNX Students (`3.90 MB` Total, Zero Server Cost)
+Tabular-only Pawpularity failed (`Spearman 0.0297`) and could not ship. With Ironwood embeddings, the teacher reached 5-fold `RMSE 17.1841`, `Spearman 0.5182`; a **MobileNetV3-Small** dual-head CNN distils to `[1, 3, 224, 224] -> [pawpularity_1_100, visual_wait_risk_0_1]` at **`3.89 MB`**, CV `Spearman 0.3218` (Ridge `0.3447`), parity `Spearman 0.9996` (`max_abs_diff 0.186` on `[1,100]`, `0.0057` on `[0,1]`). ONNX runs live in WASM on demand; in the 14-image dose-response set the Pawpularity noise floor is `0.118` SD, so the cover picker declares "too close to call" below a `1.5`-point gap and auto-enhance reports positive, neutral, or negative deltas honestly.
 
-Two self-contained ONNX students ship under `web/models/` (total **`3.90 MB`**, well under our 15 MB browser budget) and execute live in Chrome via `onnxruntime-web@1.20.1` WebAssembly:
+## Receipts, Not Clicks — Anti-Abuse & Reconciliation
 
-1. **Tabular Adoption Student (`shelterboost_adoption_int8.onnx`, 6,718 B):** `float32[None, 29] -> float32[unk__0, 1]`, teacher MAE `0.0930`, Spearman `0.9547`, int8 parity `max_abs_diff=0.0307`, Spearman `0.9992`, `parity_ok=true`, calibrated 12-pet spread `9.2%–80.2%`.
-2. **Unlocked Vision Student (`shelterboost_pawpularity_int8.onnx`, 3.89 MB):** Tabular-only Pawpularity failed (`RMSE 20.624`, `Spearman 0.0297`, `parity_ok=false`) and stayed gated OFF (`Spearman >= 0.25 && parity_ok`). With Ironwood `SigLIP-SO400M + DINOv2-Large`, the 5-fold Teacher jumped to **`RMSE 17.1841`, `MAE 12.3904`, `Spearman 0.5182`** (vision-only `17.2093`, `0.5157`). Distilling into **MobileNetV3-Small** (BSD-3-Clause) dual-head CNN (`[batch, 3, 224, 224]` -> `[pawpularity_1_100, visual_wait_risk_0_1]`) hit 5-fold CV **`Spearman 0.3218`** (MLP, `RMSE 19.108`; Ridge `0.3447`, `RMSE 18.938`) and photo-only visual wait-risk `ROC-AUC 0.6422` (`Teacher Spearman 0.6646`). Quantizing MatMul/Gemm to `uint8` (after verifying `Conv` int8/QDQ broke depthwise MobileNetV3 parity) cleared both gates: **`3.89 MB`**, parity **`Spearman 0.9996`** (`max_abs_diff=0.186` / `0.0057`), `pawpularity_onnx_enabled: true`.
+Clicks are not money. The supporting flow records copyable `SB-` reference codes only and labels every demo card **"Demo campaign · No payment collected."** A local bank/DuitNow statement CSV reconciler matches `SB-<PETID>-<TAG>` on-device to produce per-pet confirmed counts and RM totals plus unmatched rows, exporting aggregate-only JSON with zero donor names, accounts, or PII. A threat model covers 8 abuse paths with real controls and explicit residual gaps: untrusted `#card=` hashes strip any payment URL, IBAN, or `http(s):` field, so destinations can only come from same-origin allowlisted config; CSV export neutralises formula injection (`=`, `+`, `-`, `@`); duplicate photos are rejected at pHash Hamming `<= 8`; the verification harness exercises rate-limit, velocity-burst, and daily/pool caps. Client-side checks are demonstration logic — production payouts still require server-side enforcement.
 
-## Product & Anti-Abuse Flow
+## Honest Budget Deployment Economics
 
-- **Priority Queue:** ranks by `P(wait > 30d)`; sponsor allocation capped at 25% per pet so a single listing cannot absorb a whole sponsor pool; pledge flow is a labeled `SIMULATION`.
-- **Intake & Photo Diagnostic:** scores an unseen listing, StateID dropdown, on-device `224x224` MobileNetV3-Small int8 vision CNN (Pawpularity + visual wait-risk log-odds blend when a photo is uploaded, with honest heuristic fallback when no image pixels exist), pHash duplicate check, what-if tips.
-- **Anti-Abuse Trust Ledger:** sliding-window rate limiter, velocity burst detector, pHash `Hamming <= 8` duplicate rejection, daily cap, pool cap; explicit note that production payouts need server-side enforcement. The production path replaces the labeled `SIMULATION` hook with a payment-processor checkout plus a server-side webhook ledger enforcing rate limits, identity checks, and payout caps.
-- **Costs & Validation:** unit economics, full tabular-vs-Ironwood multimodal CV table, and visible Limitations & Non-Causal Scope.
+Zero marginal inference cost: compute runs on the visitor's CPU via WASM, with no server, no database, and no API keys.
 
-## Operating Cost & Margin per 1,000 Users
-
-Zero-cost by construction. Compute runs on the visitor's CPU via WebAssembly (`6.7 KB` tabular + `3.89 MB` vision CNN, cached once in browser); no server is provisioned.
-
-| Cost line | Per 1,000 active users |
+| Cost line | Realistic figure |
 |---|---|
-| GPU/server inference | `$0.00` (WASM on visitor CPU) |
-| Database | `$0.00` |
-| Static hosting (deployed free tier — GitHub Pages) | `$0.00/mo` |
-| Static hosting (modeled at 100K active users) | `$0.45/mo ($0.0045 per 1,000 users)` |
+| Initial supporter route (keepsake studio, no vision model) | `< 600 KB` cold load (HTML/CSS/JS + demo `.webp`), zero ONNX |
+| Lazy vision ONNX (`shelterboost_pawpularity_int8.onnx`) | `3.89 MB` fetched only when Shelter Studio runs; cached by service worker after first visit |
+| Tabular int8 ONNX | `6.7 KB` |
+| Static hosting | GitHub Pages free tier (`100 GB/month` soft cap) with a Cloudflare Pages mirror (unlimited bandwidth) — `$0.00/month` at demo scale; modelled `$0.45/month` at 100K active users (`$0.0045` per 1K) |
+| Payment processing | Shelter-owned rail only; modelled example `~3%` processing fee (`RM`/USD), deducted before net shelter proceeds |
+| Zero-donation scenario | `$0.00` raised, `$0.00` hosting and inference outlay; optional staff time (e.g. `10 min/week`) is the only non-cash cost |
 
-Illustrative pledge scenario — not a forecast (default values: 6% conversion × $18 average gift = $1,080 gross per 1,000 users; not measured, no source claimed, user-editable in UI).
+Illustrative base scenario (not a forecast): 6% conversion × `$18` average gift = `$1,080` gross per 1,000 active users, `$0.00` inference/database.
 
-## Limitations & Non-Causal Scope
+## Limitations & Live Pilot
 
-The model measures historical association between intake features/photos and observed time-to-adoption. It does **not** measure causal donation lift. Proving that would require a randomized trial. No line in this submission claims "boosts adoption by X%". Thresholds are dataset-specific; even with multimodal vision features (`intake_only` nested QWK `0.4368`), 5-class ordinal adoption speed retains substantial irreducible variance. Duplicate detection covers pHash near-duplicates only — not semantic duplicates. Photo tips reflect score-sensitivity heuristics, not guaranteed adoption acceleration. Anti-abuse controls are client-side demonstration logic; production payouts require server enforcement.
+The benchmark is observational: it shows fixed promotion slots land on historically long-stay pets more often than random or oldest-first order, not causal donation lift. Thresholds are dataset-specific, 5-class ordinal adoption speed keeps substantial irreducible variance even for the offline teacher (nested QWK `0.4507` upper bound), pHash duplicate checks miss semantic duplicates, and photo tips are score-sensitivity heuristics. Anti-abuse controls are client-side demonstration logic. A 14-day, `1:1` within-shelter randomized pilot protocol is pre-registered (`writeup/SHELTER_PILOT_PROTOCOL.md`, outreach to 1 shelter, Feb 10 onboarding cutoff); null or negative results will be published verbatim. Until then, no line here claims "boosts adoption by X%".
 
-## Reproducibility & License
+## Reproducibility & Licenses
 
-Kaggle Notebook (verified end-to-end on `/kaggle/input/competitions/petfinder-ai-fur-good`, attached & public at final submission): `https://www.kaggle.com/code/mevlanayaln/shelterboost-zero-cost-grouped-cv-int8-onnx`. Full Ironwood multimodal CV and vision distillation metrics ship in `web/models/shelterboost_meta.json`. Repo: `https://github.com/mevlanayalcin/shelterboost-zero-cost`. Live demo: `https://mevlanayalcin.github.io/shelterboost-zero-cost/`. Walkthrough video: **to be filled at final submission via `compete-submit`**. Code is MIT; docs are CC BY 4.0; pretrained weights retain upstream licenses with attribution (`google/siglip-so400m-patch14-384` & `facebook/dinov2-large` Apache-2.0; `MobileNetV3-Small` BSD-3-Clause). Zero live `petfinder.my` scraping, zero API keys, zero raw Competition Data redistributed — all demo listings are 100% synthetic.
+Kaggle Notebook: `https://www.kaggle.com/code/mevlanayaln/shelterboost-zero-cost-grouped-cv-int8-onnx`. Repo: `https://github.com/mevlanayalcin/shelterboost-zero-cost`. Live demo: `https://mevlanayalcin.github.io/shelterboost-zero-cost/`. All numbers come from `web/models/shelterboost_meta.json`. Code MIT; docs CC BY 4.0; upstream weights Apache-2.0 (SigLIP-SO400M-384, DINOv2-Large) and BSD-3-Clause (MobileNetV3-Small) with attribution in `web/assets/ATTRIBUTION.md`. Zero live scraping, zero API keys, zero raw Competition Data redistributed.

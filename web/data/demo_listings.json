@@ -1,6 +1,6 @@
 {
   "schema": "shelterboost.demo_listings/1",
-  "notice": "All twelve listings are fictional and written for this demo. No PetFinder.my content, photos, names, or rescuer records were copied or scraped.",
+  "notice": "All twelve listings and portraits are fictional synthetic assets created for this demo. Zero PetFinder.my listings, photos, names, or rescuer records are included. No real payment is collected on demo animals.",
   "listings": [
     {
       "id": "SB-0001",
@@ -52,7 +52,16 @@
         "Occlusion": 0,
         "Info": 1,
         "Blur": 1
-      }
+      },
+      "photoFile": "assets/demo/SB-0001.webp",
+      "precomputedVision": {
+        "pawpularity": 34.67,
+        "visualWaitRisk": 0.7268
+      },
+      "careGoalRm": 45,
+      "carePurpose": "Monthly heart check-up & senior diet (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     },
     {
       "id": "SB-0002",
@@ -104,7 +113,16 @@
         "Occlusion": 0,
         "Info": 0,
         "Blur": 0
-      }
+      },
+      "photoFile": "assets/demo/SB-0002.webp",
+      "precomputedVision": {
+        "pawpularity": 41.04,
+        "visualWaitRisk": 0.4652
+      },
+      "careGoalRm": 20,
+      "carePurpose": "Kitten booster & deworming dose (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     },
     {
       "id": "SB-0003",
@@ -156,7 +174,16 @@
         "Occlusion": 1,
         "Info": 1,
         "Blur": 1
-      }
+      },
+      "photoFile": "assets/demo/SB-0003.webp",
+      "precomputedVision": {
+        "pawpularity": 39.28,
+        "visualWaitRisk": 0.736
+      },
+      "careGoalRm": 65,
+      "carePurpose": "Skin treatment & medicated baths (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     },
     {
       "id": "SB-0004",
@@ -208,7 +235,16 @@
         "Occlusion": 0,
         "Info": 0,
         "Blur": 0
-      }
+      },
+      "photoFile": "assets/demo/SB-0004.webp",
+      "precomputedVision": {
+        "pawpularity": 45.45,
+        "visualWaitRisk": 0.5805
+      },
+      "careGoalRm": 25,
+      "carePurpose": "One week of kibble & leash training (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     },
     {
       "id": "SB-0005",
@@ -260,7 +296,16 @@
         "Occlusion": 0,
         "Info": 1,
         "Blur": 0
-      }
+      },
+      "photoFile": "assets/demo/SB-0005.webp",
+      "precomputedVision": {
+        "pawpularity": 34.98,
+        "visualWaitRisk": 0.4693
+      },
+      "careGoalRm": 55,
+      "carePurpose": "Senior dental cleaning & soft food (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     },
     {
       "id": "SB-0006",
@@ -312,7 +357,16 @@
         "Occlusion": 0,
         "Info": 0,
         "Blur": 0
-      }
+      },
+      "photoFile": "assets/demo/SB-0006.webp",
+      "precomputedVision": {
+        "pawpularity": 42.19,
+        "visualWaitRisk": 0.5892
+      },
+      "careGoalRm": 20,
+      "carePurpose": "Tick/flea prevention & adoption prep (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     },
     {
       "id": "SB-0007",
@@ -364,7 +418,16 @@
         "Occlusion": 1,
         "Info": 1,
         "Blur": 1
-      }
+      },
+      "photoFile": "assets/demo/SB-0007.webp",
+      "precomputedVision": {
+        "pawpularity": 36.04,
+        "visualWaitRisk": 0.6194
+      },
+      "careGoalRm": 80,
+      "carePurpose": "Daily senior medication & soft bedding (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     },
     {
       "id": "SB-0008",
@@ -416,7 +479,16 @@
         "Occlusion": 0,
         "Info": 0,
         "Blur": 0
-      }
+      },
+      "photoFile": "assets/demo/SB-0008.webp",
+      "precomputedVision": {
+        "pawpularity": 41.44,
+        "visualWaitRisk": 0.3775
+      },
+      "careGoalRm": 25,
+      "carePurpose": "One week of cat food & litter (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     },
     {
       "id": "SB-0009",
@@ -468,7 +540,16 @@
         "Occlusion": 0,
         "Info": 1,
         "Blur": 0
-      }
+      },
+      "photoFile": "assets/demo/SB-0009.webp",
+      "precomputedVision": {
+        "pawpularity": 35.97,
+        "visualWaitRisk": 0.4055
+      },
+      "careGoalRm": 45,
+      "carePurpose": "Ringworm meds & quiet foster care (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     },
     {
       "id": "SB-0010",
@@ -520,7 +601,16 @@
         "Occlusion": 0,
         "Info": 0,
         "Blur": 0
-      }
+      },
+      "photoFile": "assets/demo/SB-0010.webp",
+      "precomputedVision": {
+        "pawpularity": 33.62,
+        "visualWaitRisk": 0.5389
+      },
+      "careGoalRm": 25,
+      "carePurpose": "Weekend enrichment & kibble supply (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     },
     {
       "id": "SB-0011",
@@ -572,7 +662,16 @@
         "Occlusion": 0,
         "Info": 0,
         "Blur": 0
-      }
+      },
+      "photoFile": "assets/demo/SB-0011.webp",
+      "precomputedVision": {
+        "pawpularity": 41.0,
+        "visualWaitRisk": 0.5839
+      },
+      "careGoalRm": 35,
+      "carePurpose": "Annual health check & nutrition (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     },
     {
       "id": "SB-0012",
@@ -624,7 +723,16 @@
         "Occlusion": 1,
         "Info": 1,
         "Blur": 1
-      }
+      },
+      "photoFile": "assets/demo/SB-0012.webp",
+      "precomputedVision": {
+        "pawpularity": 39.48,
+        "visualWaitRisk": 0.3073
+      },
+      "careGoalRm": 75,
+      "carePurpose": "Renal prescription diet & vet check (demo example)",
+      "lastConfirmedDate": "2026-12-27",
+      "demoOnly": true
     }
   ]
 }

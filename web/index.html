@@ -3,18 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ShelterBoost Zero-Cost — sponsor the pets who wait longest</title>
+    <title>ShelterBoost Zero-Cost — celebrate your pet, help another get noticed</title>
     <meta
       name="description"
-      content="ShelterBoost Zero-Cost ranks shelter pets by predicted time-to-adoption entirely in the browser with int8 ONNX. No servers, no API keys, no scraped listings."
+      content="Celebrate your pet with a keepsake card and help an overlooked shelter pet get noticed. Client-side int8 ONNX triage, honest plain-language spotlight cards, local bank reconciliation, zero servers and zero API keys."
     />
-    <meta property="og:title" content="ShelterBoost Zero-Cost — sponsor the pets who wait longest" />
+    <meta property="og:title" content="ShelterBoost Zero-Cost — celebrate your pet, help another get noticed" />
     <meta
       property="og:description"
-      content="Browser-native int8 ONNX triage for small animal rescues: zero server inference cost, zero API keys, and anti-abuse sponsor allocation."
+      content="Client-side int8 ONNX adoption triage for small rescues: keepsake studio, fair 80/20 spotlight, local reconciliation, and honest unit economics."
     />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="assets/og-cover.svg" />
+    <link rel="icon" href="assets/og-cover.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
     <script
       defer
@@ -33,28 +34,33 @@
           <p class="brand-mark" aria-hidden="true">SB</p>
           <div>
             <p class="brand-name">ShelterBoost</p>
-            <p class="brand-sub">Zero-Cost edition</p>
+            <p class="brand-sub">Zero-Cost edition · v2.0</p>
           </div>
         </div>
-        <p class="tagline">
-          Client-side adoption triage for small rescues. Sponsorship goes to the long-stayers, not the
-          photogenic favourites.
-        </p>
-        <ul class="badges" aria-label="Deployment facts">
-          <li class="badge" id="engine-badge" data-state="loading">Engine: WASM ONNX (6.7 KB)</li>
-          <li class="badge badge-quiet">$0.00 server inference</li>
-          <li class="badge badge-quiet">No API keys</li>
-        </ul>
+        <div class="header-tools">
+          <div class="currency-toggle" role="group" aria-label="Display currency">
+            <button type="button" id="currency-rm" class="currency-button" aria-pressed="true">RM</button>
+            <button type="button" id="currency-usd" class="currency-button" aria-pressed="false">USD</button>
+          </div>
+          <ul class="badges" aria-label="Deployment facts">
+            <li class="badge" id="engine-badge" data-state="loading">Fast Mode · Precomputed int8</li>
+          </ul>
+        </div>
       </div>
     </header>
 
     <main id="main" class="wrap" tabindex="-1">
-      <h1>Rank shelter pets by likely wait time — in the browser, for $0</h1>
-      <p class="lede">
-        ShelterBoost scores intake profiles locally using a 6,718-byte int8 ONNX model so small rescues
-        can focus sponsor matching on pets likely to wait longest — zero servers, zero API keys, and
-        listings never leave your device.
-      </p>
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-intro" id="hero-intro">
+          <p class="hero-eyebrow">PetFinder.my · AI Fur Good · Zero-Cost web app</p>
+          <h1 id="hero-title">Celebrate your pet. Help another get noticed.</h1>
+          <p class="lede">
+            Make a keepsake card for the pet who owns your heart, then send some of that spotlight to a
+            shelter pet who has waited too long for a second look. Every model runs in your browser; your
+            photos never leave this device.
+          </p>
+        </div>
+      </section>
 
       <div class="tabs" role="tablist" aria-label="ShelterBoost tools">
         <button
@@ -66,7 +72,7 @@
           aria-selected="true"
           tabindex="0"
         >
-          Priority queue
+          Lend Your Spotlight
         </button>
         <button
           type="button"
@@ -77,7 +83,7 @@
           aria-selected="false"
           tabindex="-1"
         >
-          Intake &amp; photo diagnostic
+          Shelter Studio &amp; Photo Coach
         </button>
         <button
           type="button"
@@ -88,7 +94,7 @@
           aria-selected="false"
           tabindex="-1"
         >
-          Anti-abuse ledger
+          Verification &amp; Bank Reconciliation
         </button>
         <button
           type="button"
@@ -99,10 +105,11 @@
           aria-selected="false"
           tabindex="-1"
         >
-          Costs &amp; validation
+          Science, Costs &amp; Pilot
         </button>
       </div>
 
+      <!-- ================================================================ TAB 1 -->
       <section
         class="panel"
         id="panel-queue"
@@ -110,74 +117,195 @@
         aria-labelledby="tab-queue"
         tabindex="0"
       >
-        <h2>Priority queue</h2>
-        <p class="panel-lede">
-          Ranked by <strong>P(wait &gt; 30 days)</strong> from the distilled adoption student. Fair
-          allocation favours long stays and untreated medical needs, and caps any single pet at a quarter
-          of the pool.
-        </p>
-
-        <form class="controls" id="queue-controls" novalidate>
-          <div class="field">
-            <label for="pool-amount">Sponsor pool (USD)</label>
-            <input
-              type="number"
-              id="pool-amount"
-              name="pool-amount"
-              value="6000"
-              min="50"
-              max="50000"
-              step="50"
-              inputmode="numeric"
-              aria-describedby="pool-help"
-            />
-            <p class="help" id="pool-help">Between 50 and 50,000 USD. Allocation is recalculated live.</p>
-          </div>
-          <div class="field">
-            <label for="queue-sort">Sort by</label>
-            <select id="queue-sort" name="queue-sort" aria-describedby="sort-help">
-              <option value="risk">P(wait &gt; 30d), highest first</option>
-              <option value="days">Days in care, longest first</option>
-              <option value="need">Medical need, highest first</option>
-              <option value="pawpularity">Photo score, lowest first</option>
-            </select>
-            <p class="help" id="sort-help">Sorting never changes the allocation maths.</p>
-          </div>
-        </form>
-
-        <p class="status" id="queue-status" role="status"></p>
-
-        <div
-          class="table-shell"
-          tabindex="0"
-          role="region"
-          aria-label="Priority queue table, scrollable"
-        >
-          <table class="responsive-table" id="queue-table">
-            <caption>
-              Fictional demo listings scored locally. Risk is P(wait &gt; 30 days).
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">#</th>
-                <th scope="col">Pet</th>
-                <th scope="col">Days in care</th>
-                <th scope="col">Risk</th>
-                <th scope="col">Photo score</th>
-                <th scope="col">Medical need</th>
-                <th scope="col">Suggested</th>
-                <th scope="col">Pledge</th>
-              </tr>
-            </thead>
-            <tbody id="queue-body"></tbody>
-          </table>
+        <div id="card-banner" class="card-banner" hidden>
+          <h2 id="card-banner-title">Shared spotlight preview</h2>
+          <p id="card-banner-text" class="help"></p>
+          <p class="fineprint">
+            Display-only preview decoded from the #card= link. Payment destinations are never read from
+            links; support always continues on the shelter's own official page.
+          </p>
         </div>
 
-        <h3>Allocation summary</h3>
-        <dl class="summary-grid" id="allocation-summary"></dl>
-        <p class="status" id="pledge-status" role="status"></p>
+        <h2>Interactive Keepsake Studio</h2>
+        <p class="panel-lede">
+          Drop a photo of your pet, add their name and a short memory, and pair the keepsake with an
+          overlooked shelter pet. Download the 1080×1350 or 1080×1080 PNG, share it natively, or copy a
+          ready caption.
+        </p>
+
+        <div class="studio-grid">
+          <form class="studio-form" id="keepsake-form" novalidate>
+            <div class="field">
+              <label for="keepsake-photo">Your pet's photo (stays on this device)</label>
+              <input type="file" id="keepsake-photo" name="keepsake-photo" accept="image/*" aria-describedby="keepsake-photo-help" />
+              <p class="help" id="keepsake-photo-help">Any JPEG, PNG or WebP. No upload happens.</p>
+              <button type="button" id="keepsake-sample">Try Sample Pet Photo</button>
+            </div>
+            <div class="field">
+              <label for="keepsake-name">Your pet's name</label>
+              <input type="text" id="keepsake-name" name="keepsake-name" value="Bella" maxlength="40" />
+            </div>
+            <div class="field">
+              <label for="keepsake-memory">A short memory (120 characters max)</label>
+              <textarea id="keepsake-memory" name="keepsake-memory" rows="3" maxlength="120" aria-describedby="keepsake-memory-help">Always waited by the door, every single evening.</textarea>
+              <p class="help" id="keepsake-memory-help">Short and warm works best. <span id="keepsake-memory-count">46</span> / 120 characters.</p>
+            </div>
+            <div class="field">
+              <label for="keepsake-template">Keepsake template</label>
+              <select id="keepsake-template" name="keepsake-template">
+                <option value="passing-spotlight">Passing the Spotlight</option>
+                <option value="best-friend">Best Friend</option>
+                <option value="little-things">The Little Things</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="keepsake-format">Format</label>
+              <select id="keepsake-format" name="keepsake-format">
+                <option value="portrait">Portrait 1080×1350 (4:5)</option>
+                <option value="square">Square 1080×1080</option>
+              </select>
+            </div>
+            <div class="button-row">
+              <button type="button" id="keepsake-download" class="primary">Download PNG</button>
+              <button type="button" id="keepsake-share">Native Share</button>
+              <button type="button" id="keepsake-copy">Copy Caption</button>
+            </div>
+            <p class="help" id="keepsake-pairing">Pairing with an overlooked shelter pet…</p>
+            <p class="status" id="keepsake-status" role="status" aria-live="polite"></p>
+          </form>
+
+          <div class="studio-preview">
+            <canvas
+              id="keepsake-canvas"
+              width="1080"
+              height="1350"
+              aria-label="Live keepsake card preview pairing your pet with an overlooked shelter pet"
+              role="img"
+            ></canvas>
+            <p class="help">Live preview. PNG export carries no EXIF metadata.</p>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <h2>Empathy-First Shelter Spotlight</h2>
+          <div class="view-toggle" role="group" aria-label="Spotlight view">
+            <button type="button" id="view-cards" aria-pressed="true">Spotlight Cards</button>
+            <button type="button" id="view-table" aria-pressed="false">Priority Table</button>
+          </div>
+        </div>
+        <p class="panel-lede">
+          All twelve fictional demo pets are ranked by expected wait time and shown in plain, respectful
+          language. Every card says exactly what is true: a demo campaign where no payment is collected.
+        </p>
+
+        <p class="status" id="queue-status" role="status" aria-live="polite"></p>
+
+        <div id="spotlight-gallery" class="gallery-grid" aria-label="Shelter spotlight cards"></div>
+
+        <div id="queue-table-shell">
+          <h3>Priority queue table</h3>
+          <form class="controls" id="queue-controls" novalidate>
+            <div class="field">
+              <label for="pool-amount">Sponsor pool for allocation preview (USD)</label>
+              <input
+                type="number"
+                id="pool-amount"
+                name="pool-amount"
+                value="6000"
+                min="50"
+                max="50000"
+                step="50"
+                inputmode="numeric"
+                aria-describedby="pool-help"
+              />
+              <p class="help" id="pool-help">Between 50 and 50,000 USD. Allocation preview recalculates live.</p>
+            </div>
+            <div class="field">
+              <label for="queue-sort">Sort by</label>
+              <select id="queue-sort" name="queue-sort" aria-describedby="sort-help">
+                <option value="risk">Expected long wait, highest first</option>
+                <option value="days">Days in care, longest first</option>
+                <option value="need">Medical need, highest first</option>
+                <option value="pawpularity">Photo score, lowest first</option>
+              </select>
+              <p class="help" id="sort-help">Sorting never changes the allocation maths.</p>
+            </div>
+          </form>
+
+          <div
+            class="table-shell"
+            tabindex="0"
+            role="region"
+            aria-label="Priority queue table, scrollable"
+          >
+            <table class="responsive-table" id="queue-table">
+              <caption>
+                Fictional demo listings scored locally. Outlook uses plain frequency wording; provenance
+                states whether the photo score is precomputed int8 or live WASM vision.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">Pet</th>
+                  <th scope="col">Days in care</th>
+                  <th scope="col">Long-wait outlook</th>
+                  <th scope="col">Photo provenance</th>
+                  <th scope="col">Medical need</th>
+                  <th scope="col">Suggested preview</th>
+                  <th scope="col">Support</th>
+                </tr>
+              </thead>
+              <tbody id="queue-body"></tbody>
+            </table>
+          </div>
+
+          <h3>Allocation summary</h3>
+          <dl class="summary-grid" id="allocation-summary"></dl>
+          <p class="status" id="pledge-status" role="status" aria-live="polite"></p>
+        </div>
+
+        <dialog id="support-dialog" class="modal" closedby="any" aria-labelledby="support-title">
+          <div class="modal-card">
+            <div class="modal-head">
+              <div>
+                <p class="modal-eyebrow">Support handoff</p>
+                <h2 id="support-title">Share a second look</h2>
+              </div>
+              <button type="button" id="support-close" class="icon-button" aria-label="Close support handoff">Close</button>
+            </div>
+            <p class="demo-pill">Demo campaign · No payment collected</p>
+            <h3 id="support-pet-name">Shelter pet</h3>
+            <p id="support-pet-meta" class="help"></p>
+            <p id="support-pet-outlook"></p>
+            <p id="support-pet-goal"></p>
+
+            <div class="handoff-box">
+              <p class="handoff-label">Copyable reference code</p>
+              <p id="support-ref-code" class="ref-code">SB-0000-SPOT</p>
+              <button type="button" id="support-copy-ref">Copy reference code</button>
+            </div>
+
+            <div class="handoff-box">
+              <p class="handoff-label">Verified shelter handoff preview</p>
+              <p id="support-handoff"></p>
+            </div>
+
+            <div class="button-row">
+              <button type="button" id="support-ics">Download .ics Monthly Reminder</button>
+              <button type="button" id="support-continue">Continue on shelter official donation page</button>
+            </div>
+            <p class="status" id="support-status" role="status" aria-live="polite"></p>
+            <p id="support-confirm" class="help" hidden></p>
+            <p class="fineprint">
+              This demo web app collects no payment. In a live pilot the reference code matches your
+              transfer to the shelter's own bank statement, and payment destinations come only from
+              same-origin allowlisted shelter config.
+            </p>
+          </div>
+        </dialog>
       </section>
 
+      <!-- ================================================================ TAB 2 -->
       <section
         class="panel"
         id="panel-diagnostic"
@@ -186,15 +314,16 @@
         tabindex="0"
         hidden
       >
-        <h2>Intake &amp; photo diagnostic</h2>
+        <h2>Shelter Studio &amp; Photo Coach</h2>
         <p class="panel-lede">
-          Describe an unseen pet, optionally drop a photo, and read the two student heads plus the
-          counterfactual lift tips. Descriptions are scrubbed of leakage phrases before scoring.
+          A 60-second human-readable intake form, a multi-photo cover picker scored by the real
+          MobileNetV3-Small int8 ONNX vision student, conservative auto-enhance with an honest before/after
+          re-score, and a batch CSV campaign publisher.
         </p>
 
         <form id="diagnostic-form" class="diagnostic" novalidate>
           <fieldset>
-            <legend>Intake attributes</legend>
+            <legend>Intake in plain language</legend>
             <div class="field-grid">
               <div class="field">
                 <label for="f-name">Pet name</label>
@@ -223,32 +352,20 @@
                 <p class="help" id="age-help">1 to 240 months; 12 months is one year.</p>
               </div>
               <div class="field">
-                <label for="f-breed1">Breed code</label>
-                <input
-                  type="number"
-                  id="f-breed1"
-                  name="Breed1"
-                  value="307"
-                  min="1"
-                  max="307"
-                  step="1"
-                  inputmode="numeric"
-                />
+                <label for="breed-search">Search breeds</label>
+                <input type="search" id="breed-search" name="breed-search" placeholder="Type e.g. Persian or Terrier" aria-describedby="breed-search-help" />
+                <p class="help" id="breed-search-help">Filters the breed list below for the chosen species.</p>
               </div>
               <div class="field">
-                <label for="f-breed2">Second breed code</label>
-                <input
-                  type="number"
-                  id="f-breed2"
-                  name="Breed2"
-                  value="0"
-                  min="0"
-                  max="307"
-                  step="1"
-                  inputmode="numeric"
-                  aria-describedby="breed2-help"
-                />
-                <p class="help" id="breed2-help">0 means a single breed.</p>
+                <label for="f-breed1">Primary breed</label>
+                <select id="f-breed1" name="Breed1" aria-describedby="breed1-help"></select>
+                <p class="help" id="breed1-help">Populated from the breed catalogue (no numeric codes to memorise).</p>
+              </div>
+              <div class="field">
+                <label for="f-breed2">Second breed (optional)</label>
+                <select id="f-breed2" name="Breed2">
+                  <option value="0">Single breed</option>
+                </select>
               </div>
               <div class="field">
                 <label for="f-gender">Gender</label>
@@ -308,43 +425,16 @@
                 </select>
               </div>
               <div class="field">
-                <label for="f-state">State (Malaysia)</label>
-                <select id="f-state" name="State">
-                  <option value="41326" selected>Selangor (41326)</option>
-                  <option value="41401">Kuala Lumpur (41401)</option>
-                  <option value="41327">Pulau Pinang (41327)</option>
-                  <option value="41330">Perak (41330)</option>
-                  <option value="41336">Johor (41336)</option>
-                  <option value="41332">Negeri Sembilan (41332)</option>
-                  <option value="41324">Melaka (41324)</option>
-                  <option value="41325">Kedah (41325)</option>
-                  <option value="41335">Pahang (41335)</option>
-                  <option value="41345">Sabah (41345)</option>
-                  <option value="41342">Sarawak (41342)</option>
-                  <option value="41367">Kelantan (41367)</option>
-                  <option value="41361">Terengganu (41361)</option>
-                  <option value="41380">Perlis (41380)</option>
-                  <option value="41415">Labuan (41415)</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="f-color1">Primary colour code</label>
-                <input
-                  type="number"
-                  id="f-color1"
-                  name="Color1"
-                  value="2"
-                  min="1"
-                  max="7"
-                  step="1"
-                  inputmode="numeric"
-                />
+                <label for="f-state">Malaysian state</label>
+                <select id="f-state" name="State"></select>
               </div>
             </div>
-          </fieldset>
 
-          <fieldset>
-            <legend>Description and photo</legend>
+            <fieldset class="swatch-fieldset">
+              <legend>Primary coat colour</legend>
+              <div class="swatches" id="color-swatches" role="radiogroup" aria-label="Primary coat colour"></div>
+            </fieldset>
+
             <div class="field">
               <label for="f-description">Listing description</label>
               <textarea
@@ -354,36 +444,129 @@
                 aria-describedby="description-help"
               >Marlow is a calm two-year-old who walks politely on a lead and loves other dogs.</textarea>
               <p class="help" id="description-help">
-                Leakage phrases such as “reserved” or “urgent” are stripped before scoring and reported.
+                Leakage phrases such as “reserved” or “urgent” are stripped before scoring and reported
+                by the live TextLeakScrubber audit below.
               </p>
-            </div>
-
-            <div class="field">
-              <label for="photo-input">Photo (optional, stays on this device)</label>
-              <input type="file" id="photo-input" name="photo" accept="image/*" aria-describedby="photo-help" />
-              <p class="help" id="photo-help">
-                Any JPEG or PNG. The image stays on this device: an offscreen canvas computes composition
-                metrics, a 64-bit DCT perceptual hash, and a 224×224 RGB tensor scored locally by the
-                unlocked 3.89 MB MobileNetV3-Small int8 ONNX vision student in WebAssembly.
-              </p>
-              <div class="dropzone" id="photo-dropzone">
-                <p>Drop a photo here, or use the file picker above.</p>
-              </div>
+              <p class="status" id="scrub-audit" role="status" aria-live="polite"></p>
             </div>
           </fieldset>
 
+          <fieldset>
+            <legend>Multi-photo cover picker (1–3 photos) &amp; live vision</legend>
+            <p class="help">
+              Add up to three candidate cover photos. The 3.89 MB MobileNetV3-Small int8 vision model is
+              lazy-loaded only when you open this tab, upload a photo, or press the live vision button.
+            </p>
+            <div class="field">
+              <label for="photo-input">Cover photo candidates (stays on this device)</label>
+              <input type="file" id="photo-input" name="photo" accept="image/*" multiple aria-describedby="photo-help" />
+              <p class="help" id="photo-help">
+                Up to three images. An offscreen canvas computes composition metrics, a 64-bit DCT pHash
+                duplicate guard, and a 224×224 RGB tensor scored by the int8 ONNX vision student.
+              </p>
+              <div class="button-row">
+                <button type="button" id="load-sample-dim">Load Sample Dim Intake Photo</button>
+                <button type="button" id="run-live-vision">Run Live Vision ONNX</button>
+              </div>
+              <div class="dropzone" id="photo-dropzone">
+                <p>Drop 1–3 photos here, or use the file picker above.</p>
+              </div>
+            </div>
+            <p class="status" id="vision-latency" role="status" aria-live="polite"></p>
+            <div id="cover-candidates" class="candidate-grid"></div>
+            <p class="status" id="cover-result" role="status" aria-live="polite"></p>
+
+            <div class="button-row">
+              <button type="button" id="auto-enhance">Conservative Auto-Enhance &amp; 4:5 Crop</button>
+              <button type="button" id="download-enhanced" disabled>Download Enhanced PNG</button>
+            </div>
+            <p class="status" id="enhance-status" role="status" aria-live="polite"></p>
+            <div id="enhance-result" class="result-card" hidden></div>
+            <p class="help">
+              Honest note: the score shift below is a model score shift on enhanced pixels — real
+              adoption lift requires field testing. Ties within 1.5 points are reported as Too close to
+              call (within 1.5-pt noise floor).
+            </p>
+          </fieldset>
+
           <button type="submit" class="primary" id="diagnose-button">Run diagnostic</button>
-          <p class="status" id="diagnostic-status" role="status"></p>
+          <p class="status" id="diagnostic-status" role="status" aria-live="polite"></p>
         </form>
 
         <div class="results" id="diagnostic-results" aria-live="polite">
           <p class="empty">
-            Run a diagnostic to see the adoption student, the on-device int8 vision CNN photo score, and
-            the duplicate-photo guard.
+            Run a diagnostic to see the calibrated fusion result with both &gt;100d and &gt;30d
+            probabilities, the on-device int8 vision CNN photo score, and the duplicate-photo guard.
           </p>
+        </div>
+
+        <h2>Batch CSV Triage &amp; Campaign Publisher</h2>
+        <p class="panel-lede">
+          Drop a shelter CSV or load the 20-pet sample, score every row locally with the int8 tabular
+          ONNX model, allocate a fair 80/20 spotlight with staff overrides, then export a sponsor card,
+          shareable <code>#card=</code> link, embed snippet, and formula-safe CSV/JSON.
+        </p>
+        <div class="field">
+          <label for="csv-input">Shelter CSV file</label>
+          <input type="file" id="csv-input" accept=".csv,text/csv" aria-describedby="csv-help" />
+          <p class="help" id="csv-help">Quoted commas and newlines are supported. Human breed, colour, species, and state names are mapped automatically.</p>
+        </div>
+        <div class="button-row">
+          <button type="button" id="load-sample-csv" class="primary">Load 20-Pet Sample Shelter CSV</button>
+        </div>
+        <div class="dropzone" id="csv-dropzone">
+          <p>Drop a shelter CSV here, or use the file picker above.</p>
+        </div>
+        <p class="status" id="csv-status" role="status" aria-live="polite"></p>
+        <div id="csv-warnings" class="warnings"></div>
+
+        <div class="controls">
+          <div class="field">
+            <label for="spotlight-slots">Spotlight slots</label>
+            <input type="number" id="spotlight-slots" value="10" min="1" max="20" step="1" inputmode="numeric" />
+          </div>
+          <div class="field">
+            <label for="spotlight-rotation">Discovery rotation offset</label>
+            <input type="number" id="spotlight-rotation" value="0" min="0" max="20" step="1" inputmode="numeric" />
+          </div>
+        </div>
+        <p class="status" id="spotlight-status" role="status" aria-live="polite"></p>
+        <div id="spotlight-board" class="table-shell board-shell" tabindex="0" role="region" aria-label="Fair spotlight board, scrollable"></div>
+
+        <div id="publisher-panel" class="publisher-panel">
+          <h3>Campaign publisher</h3>
+          <div class="publisher-grid">
+            <div>
+              <p class="help" id="publisher-note">Choose “Publish” on a pet in the board above to build its sponsor card and share assets.</p>
+              <canvas id="sponsor-canvas" width="1080" height="1350" role="img" aria-label="Shelter sponsor card preview"></canvas>
+            </div>
+            <div>
+              <div class="button-row">
+                <button type="button" id="download-sponsor" disabled>Download Sponsor Card PNG</button>
+                <button type="button" id="export-csv">Export Formula-Safe CSV</button>
+                <button type="button" id="export-json">Download campaign.json</button>
+              </div>
+              <div class="field">
+                <label for="card-link">Shareable #card= preview link</label>
+                <input type="text" id="card-link" readonly />
+              </div>
+              <div class="button-row">
+                <button type="button" id="copy-card-link">Copy preview link</button>
+              </div>
+              <div class="field">
+                <label for="embed-snippet">Copyable iframe embed snippet</label>
+                <textarea id="embed-snippet" rows="3" readonly></textarea>
+              </div>
+              <div class="button-row">
+                <button type="button" id="copy-embed">Copy embed snippet</button>
+              </div>
+              <p class="status" id="publisher-status" role="status" aria-live="polite"></p>
+            </div>
+          </div>
         </div>
       </section>
 
+      <!-- ================================================================ TAB 3 -->
       <section
         class="panel"
         id="panel-trust"
@@ -392,29 +575,125 @@
         tabindex="0"
         hidden
       >
-        <h2>Anti-abuse &amp; trust ledger</h2>
+        <h2>Verification &amp; Bank Reconciliation</h2>
         <p class="panel-lede">
-          Every pledge passes a sliding-window rate limiter, a velocity burst detector, a duplicate-photo
-          check, a per-session daily cap, and a sponsor-pool guard. Rejections land in the audit log.
+          Reconcile a bank or DuitNow statement CSV entirely on your device. Reference codes
+          <code>SB-&lt;PETID&gt;-&lt;TAG&gt;</code> confirm receipts; donor names and account numbers
+          never enter the result object or the exported aggregate totals.
         </p>
 
+        <h3>Local Bank-Statement CSV Reconciler</h3>
+        <div class="field">
+          <label for="bank-input">Bank / DuitNow statement CSV</label>
+          <input type="file" id="bank-input" accept=".csv,text/csv" aria-describedby="bank-help" />
+          <p class="help" id="bank-help">The file is read locally in your browser. Nothing is uploaded.</p>
+        </div>
+        <div class="button-row">
+          <button type="button" id="load-sample-bank" class="primary">Load Sample Bank CSV</button>
+          <button type="button" id="download-confirmed-json">Download Verified Totals (JSON)</button>
+        </div>
+        <div class="dropzone" id="bank-dropzone">
+          <p>Drop a bank statement CSV here, or use the file picker above.</p>
+        </div>
+        <p class="status" id="bank-status" role="status" aria-live="polite"></p>
+        <dl class="summary-grid" id="bank-summary"></dl>
+        <h4>Shelter-Confirmed Receipts vs Unconfirmed Clicks</h4>
+        <dl class="summary-grid" id="bank-comparison"></dl>
+        <div class="table-shell" tabindex="0" role="region" aria-label="Bank reconciliation rows, scrollable">
+          <table class="responsive-table" id="bank-table">
+            <caption>
+              Local reconciliation rows. Only date, reference code, tag, amount, matched flag, and reason
+              are stored — zero donor names or account numbers.
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Date</th>
+                <th scope="col">Pet / reference</th>
+                <th scope="col">Tag</th>
+                <th scope="col">Amount (RM)</th>
+                <th scope="col">Status</th>
+                <th scope="col">Reason</th>
+              </tr>
+            </thead>
+            <tbody id="bank-body"></tbody>
+          </table>
+        </div>
+
+        <h3>Serverless Threat-Model Matrix</h3>
+        <div class="table-shell" tabindex="0" role="region" aria-label="Threat model matrix, scrollable">
+          <table class="responsive-table" id="threat-table">
+            <caption>Eight realistic attacks, the real serverless control in this app, and the honest residual limitation.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Attack</th>
+                <th scope="col">Serverless control</th>
+                <th scope="col">Residual limitation</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-label="Attack">Fake payment screenshot</td>
+                <td data-label="Control">Only local bank-statement CSV reconciliation confirms a receipt; gallery clicks never claim money collected.</td>
+                <td data-label="Residual">A user-supplied statement CSV is not cryptographically signed by the bank.</td>
+              </tr>
+              <tr>
+                <td data-label="Attack">Reference code spoofing or guessing</td>
+                <td data-label="Control">Requires exact <code>SB-&lt;PETID&gt;-&lt;TAG&gt;</code> reference and matching amount in the statement; unknown pets stay unmatched.</td>
+                <td data-label="Residual">Sequential pet IDs are guessable without a per-campaign random tag.</td>
+              </tr>
+              <tr>
+                <td data-label="Attack">Payment replay or duplicate statement row</td>
+                <td data-label="Control">Every row is surfaced with its reference, date and amount for human confirmation before totals are trusted.</td>
+                <td data-label="Residual">The parser does not deduplicate identical bank transaction lines.</td>
+              </tr>
+              <tr>
+                <td data-label="Attack">Bot pledge burst or flooding</td>
+                <td data-label="Control">Client-side sliding-window rate limiter, velocity burst detector, daily cap, and pool guard in the verification harness.</td>
+                <td data-label="Residual">Client-side checks are bypassable; production payouts require server-side enforcement.</td>
+              </tr>
+              <tr>
+                <td data-label="Attack">Duplicate listing photo</td>
+                <td data-label="Control">64-bit DCT perceptual hash with Hamming distance threshold 8 blocks near-duplicate uploads.</td>
+                <td data-label="Residual">Heavy cropping, rotation, or recolouring can evade a pHash near-duplicate check.</td>
+              </tr>
+              <tr>
+                <td data-label="Attack">Phishing or payment URL injection via #card=</td>
+                <td data-label="Control"><code>decodeCardHash</code> allowlists display fields only and strips paymentUrl, iban, and any http(s) or javascript value.</td>
+                <td data-label="Residual">A shared card can still contain arbitrary plain text story copy.</td>
+              </tr>
+              <tr>
+                <td data-label="Attack">Donor PII exposure in exports</td>
+                <td data-label="Control">Reconciliation rows keep only date, reference, amount and status; aggregate export contains zero donor names or account numbers.</td>
+                <td data-label="Residual">The original statement file remains in the browser session and user's device storage.</td>
+              </tr>
+              <tr>
+                <td data-label="Attack">CDN compromise or runtime tampering</td>
+                <td data-label="Control">Pinned onnxruntime-web@1.20.1 with crossorigin, same-origin cache-first service worker, zero API keys and zero server inference.</td>
+                <td data-label="Residual">Subresource integrity is not enforced on the CDN script, so a compromised CDN could alter runtime code.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Client-Side Policy &amp; Duplicate Audit Harness</h3>
+        <p class="panel-lede">
+          This is a client-side verification harness for demonstrating policy logic and anomaly logging on
+          this device. It is not production payment enforcement; no money moves and no pledge is real.
+        </p>
         <div class="button-row">
           <button type="button" id="simulate-duplicate">Upload a duplicate photo</button>
           <button type="button" id="simulate-bot">Simulate a bot pledge burst</button>
           <button type="button" id="simulate-human">Simulate a human donor</button>
           <button type="button" id="reset-ledger">Reset ledger</button>
         </div>
-
-        <p class="status" id="trust-status" role="status"></p>
-
-        <h3>Ledger state</h3>
+        <p class="status" id="trust-status" role="status" aria-live="polite"></p>
+        <h4>Harness ledger state</h4>
         <dl class="summary-grid" id="trust-summary"></dl>
-
-        <h3>Anomaly log</h3>
+        <h4>Harness anomaly log</h4>
         <div class="table-shell" tabindex="0" role="region" aria-label="Anomaly log, scrollable">
           <table class="responsive-table" id="trust-table">
             <caption>
-              Anomalies raised by the in-browser ledger. Empty until you trigger one.
+              Anomalies raised by the in-browser verification harness. Empty until you trigger one.
             </caption>
             <thead>
               <tr>
@@ -429,6 +708,7 @@
         </div>
       </section>
 
+      <!-- ================================================================ TAB 4 -->
       <section
         class="panel"
         id="panel-costs"
@@ -437,112 +717,162 @@
         tabindex="0"
         hidden
       >
-        <h2>Costs &amp; validation</h2>
+        <h2>Science, Costs &amp; Pilot</h2>
         <p class="panel-lede">
-          The models are quantised to int8 and shipped as static files, so inference costs nothing per
-          request. Everything below is measured by <code>bash verify.sh</code>, not promised.
+          Every number below is verified release metrics, read at runtime from the single source of
+          truth. The two targets are never mixed: Speed == 4 (&gt;100d) is primary and
+          Speed &gt;= 3 (&gt;30d) is secondary.
         </p>
 
-        <h3>Cross-validation ledger</h3>
-        <div class="table-shell" tabindex="0" role="region" aria-label="Cross-validation ledger, scrollable">
-          <table class="responsive-table" id="cv-table">
+        <h3>Dual-Target Benchmark Ladder</h3>
+        <div class="table-shell table-shell-full" tabindex="0" role="region" aria-label="Dual-target benchmark ladder, scrollable">
+          <table class="responsive-table benchmark-table" id="benchmark-table">
             <caption>
-              Grouped 5-fold CV. Thresholds are fitted on four folds and scored on the fifth.
+              Grouped 5-fold CV benchmark ladder rendered from meta.benchmark_ladder. Speed == 4 and
+              Speed &gt;= 3 columns stay strictly separate.
             </caption>
-            <thead>
-              <tr>
-                <th scope="col">Feature set</th>
-                <th scope="col">QWK rounded</th>
-                <th scope="col">QWK full-OOF</th>
-                <th scope="col">QWK nested</th>
-                <th scope="col">ROC-AUC</th>
-                <th scope="col">Brier</th>
-                <th scope="col">Leak-flagged rows</th>
-              </tr>
-            </thead>
-            <tbody id="cv-body"></tbody>
+            <thead id="benchmark-head"></thead>
+            <tbody id="benchmark-body"></tbody>
           </table>
         </div>
 
-        <h3>Leakage audit</h3>
+        <h3>507-Shelter Within-Shelter Top-20% Long-Stay Capture</h3>
+        <p class="help" id="capture-caption">
+          Fixed-budget spotlight slots within each shelter (shelters with at least five listings). Axis
+          starts at zero.
+        </p>
+        <div id="capture-chart" class="chart-wrap"></div>
+
+        <h3>Leakage Proof</h3>
         <dl class="summary-grid" id="leakage-summary"></dl>
 
-        <h3>Cost per 1,000 active users</h3>
-        <form class="controls" id="cost-form" novalidate>
+        <h3>Subgroup Error Analysis</h3>
+        <div class="table-shell table-shell-full" tabindex="0" role="region" aria-label="Subgroup error analysis, scrollable">
+          <table class="responsive-table" id="subgroup-table">
+            <caption>Speed == 4 AUC and Brier by subgroup. The 20+ pet shelter row is highlighted.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Subgroup</th>
+                <th scope="col">Rows</th>
+                <th scope="col">&gt;100d base</th>
+                <th scope="col">Speed 4 AUC</th>
+                <th scope="col">Speed 4 Brier</th>
+                <th scope="col">Speed 3+ AUC</th>
+              </tr>
+            </thead>
+            <tbody id="subgroup-body"></tbody>
+          </table>
+        </div>
+
+        <h3>Photo Dose-Response</h3>
+        <dl class="summary-grid" id="dose-summary"></dl>
+
+        <h3>Budget Deployment Economics Calculator</h3>
+        <p class="help">
+          Honest scenario calculator. Zero-Donation is a real possibility; hosting, payment rail fees,
+          and optional staff minutes are all shown explicitly.
+        </p>
+        <div class="scenario-row" role="group" aria-label="Budget scenarios">
+          <button type="button" id="scenario-zero" data-scenario="zero">Zero-Donation</button>
+          <button type="button" id="scenario-conservative" data-scenario="conservative">Conservative</button>
+          <button type="button" id="scenario-base" data-scenario="base">Base</button>
+          <button type="button" id="scenario-optimistic" data-scenario="optimistic">Optimistic</button>
+        </div>
+        <form class="controls" id="budget-form" novalidate>
           <div class="field">
-            <label for="cost-users">Active users</label>
-            <input
-              type="number"
-              id="cost-users"
-              name="users"
-              value="1000"
-              min="100"
-              max="1000000"
-              step="100"
-              inputmode="numeric"
-            />
+            <label for="budget-users">Active users / month</label>
+            <input type="number" id="budget-users" value="1000" min="0" max="1000000" step="100" inputmode="numeric" />
           </div>
           <div class="field">
-            <label for="cost-donation">Average donation (USD)</label>
-            <input
-              type="number"
-              id="cost-donation"
-              name="donation"
-              value="18"
-              min="1"
-              max="500"
-              step="1"
-              inputmode="numeric"
-            />
+            <label for="budget-handoff">Handoff rate (%)</label>
+            <input type="number" id="budget-handoff" value="8" min="0" max="100" step="0.5" inputmode="decimal" />
           </div>
           <div class="field">
-            <label for="cost-conversion">Donor conversion rate (%)</label>
-            <input
-              type="number"
-              id="cost-conversion"
-              name="conversion"
-              value="6"
-              min="0"
-              max="100"
-              step="0.5"
-              inputmode="decimal"
-            />
+            <label for="budget-completion">Gift completion rate (%)</label>
+            <input type="number" id="budget-completion" value="25" min="0" max="100" step="0.5" inputmode="decimal" />
+          </div>
+          <div class="field">
+            <label for="budget-gift">Average gift (RM)</label>
+            <input type="number" id="budget-gift" value="20" min="0" max="1000" step="1" inputmode="numeric" />
+          </div>
+          <div class="field">
+            <label for="budget-fee">Payment rail fee (%)</label>
+            <input type="number" id="budget-fee" value="2.5" min="0" max="20" step="0.1" inputmode="decimal" />
+          </div>
+          <div class="field">
+            <label for="budget-minutes">Optional staff minutes / week</label>
+            <input type="number" id="budget-minutes" value="30" min="0" max="1000" step="5" inputmode="numeric" />
+          </div>
+          <div class="field">
+            <label for="budget-hourly">Staff hourly rate (RM)</label>
+            <input type="number" id="budget-hourly" value="22" min="0" max="500" step="1" inputmode="numeric" />
+          </div>
+          <div class="field">
+            <label for="budget-cached">Returning cached share (%)</label>
+            <input type="number" id="budget-cached" value="60" min="0" max="100" step="5" inputmode="numeric" />
           </div>
         </form>
-        <dl class="summary-grid" id="cost-summary" aria-live="polite"></dl>
+        <dl class="summary-grid" id="budget-summary" aria-live="polite"></dl>
+        <div class="result-grid">
+          <div class="result-card">
+            <h4>Funnel &amp; revenue</h4>
+            <dl class="summary-grid" id="budget-breakdown"></dl>
+          </div>
+          <div class="result-card">
+            <h4>Transfer &amp; hosting caps</h4>
+            <dl class="summary-grid" id="budget-hosting"></dl>
+          </div>
+          <div class="result-card">
+            <h4>On-device vs hosted API</h4>
+            <dl class="summary-grid" id="budget-comparison"></dl>
+            <p class="help" id="budget-zero-note"></p>
+          </div>
+        </div>
 
-        <h3>Limitations &amp; non-causal scope</h3>
+        <h3>Limitations &amp; Live Pilot Outreach</h3>
         <ul class="attestations">
           <li>
             <strong>Predictive association, not causal donation lift:</strong> the adoption student
-            estimates historical wait-time risk from PetFinder.my intake profiles (2019 dataset); it
-            does not prove that displaying a score causes a specific percentage increase in donor
-            conversion or funds raised.
+            estimates historical wait-time outlook from intake profiles; it does not prove that showing a
+            score causes a specific percentage increase in adoptions or funds raised.
           </li>
           <li>
-            <strong>Simulated fundraising math:</strong> pledge checkout, donor conversion rates, and
-            average gift sizes are transparent scenario assumptions (editable above), not observed
-            payment telemetry.
+            <strong>Model score shift, not measured adoption lift:</strong> conservative auto-enhance is
+            re-scored on enhanced pixels by the int8 vision student. A positive, neutral, or negative
+            shift within the noise floor is reported honestly; real adoption lift requires field testing.
           </li>
           <li>
-            <strong>Client-side abuse demo:</strong> the sliding-window limiter, velocity burst
-            detector, and pHash guard run locally for zero-cost demonstration; production payouts
-            require server-side enforcement and payment-processor webhooks.
+            <strong>Demo campaign:</strong> every listing and portrait is fictional. No payment is
+            collected on demo animals, and gallery clicks are never counted as confirmed money.
           </li>
           <li>
-            <strong>Distilled vision student &amp; sensitivity hints:</strong> the browser-side 3.89 MB
-            MobileNetV3-Small int8 ONNX vision student (distilled from frozen Apache-2.0 SigLIP-SO400M +
-            DINOv2-Large teachers on Ironwood TPU v7x; Pawpularity CV Spearman 0.3218 / teacher 0.5182;
-            int8 parity Spearman 0.9996) scores uploaded photos locally. Photo tips reflect historical
-            score-sensitivity hints, not guaranteed adoption acceleration.
+            <strong>Live pilot status:</strong> the app is ready for a shelter pilot with local bank
+            reconciliation and a shelter-owned donation handoff. Production payouts still need
+            server-side enforcement and payment-processor webhooks.
+          </li>
+          <li>
+            <strong>Distilled vision student:</strong> the browser-side 3.89 MB MobileNetV3-Small int8
+            ONNX vision student was distilled from frozen SigLIP-SO400M and DINOv2-Large teachers;
+            Pawpularity 5-fold CV Spearman 0.3218, teacher 0.5182, int8 parity Spearman 0.9996.
           </li>
         </ul>
-
-        <h3>Attestations</h3>
+        <h3>References &amp; Attestations</h3>
+        <ul class="link-list">
+          <li>
+            <a href="https://www.kaggle.com/code/mevlanayaln/shelterboost-zero-cost-grouped-cv-int8-onnx" rel="noopener noreferrer" target="_blank">Kaggle Notebook — grouped CV, leakage audit &amp; int8 ONNX export</a>
+          </li>
+          <li>
+            <a href="https://github.com/mevlanayalcin/shelterboost-zero-cost" rel="noopener noreferrer" target="_blank">GitHub repository — ShelterBoost Zero-Cost</a>
+          </li>
+          <li>
+            <a href="assets/ATTRIBUTION.md">assets/ATTRIBUTION.md — model and dataset attribution</a>
+          </li>
+        </ul>
         <ul class="attestations">
-          <li>MIT licence for code and web app; CC BY 4.0 for documentation; Apache-2.0 attribution for frozen SigLIP-SO400M / DINOv2-Large teachers and BSD-3-Clause for MobileNetV3-Small weights.</li>
+          <li>MIT licence for code and web app; CC BY 4.0 for documentation; upstream weights keep their own licences.</li>
           <li>Zero API keys in the repository, the web app, or the model metadata.</li>
-          <li>Zero calls to petfinder.my; demo listings are hand-written fiction.</li>
+          <li>Zero-cost deployment facts: $0.00 server inference and no API keys — every model runs in the visitor's browser.</li>
+          <li>Zero live listing-site calls; demo listings and portraits are fictional synthetic assets.</li>
           <li>Datasets never leave the training host and are never shipped to the browser.</li>
         </ul>
       </section>
@@ -552,11 +882,11 @@
       <div class="wrap">
         <p>
           ShelterBoost Zero-Cost · MIT · client-side int8 ONNX ·
-          <span id="footer-engine">engine pending</span>
+          <span id="footer-engine">Fast Mode · Precomputed int8</span> · $0.00 server inference · No API keys
         </p>
         <p class="fineprint">
-          Fictional demo data only. No scraped listings, no photos of real pets, no personal data
-          processed on a server.
+          Fictional demo data only. Demo campaign · No payment collected. No scraped listings, no photos
+          of real pets, no personal data processed on a server.
         </p>
       </div>
     </footer>

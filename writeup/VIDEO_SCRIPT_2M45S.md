@@ -1,41 +1,43 @@
-# ShelterBoost Zero-Cost — Walkthrough (2m 45s / 165s)
+# ShelterBoost Zero-Cost v2.0 — Live Walkthrough (160s, ≤165s)
 
-**Format:** single screen capture, no music, plain captions, no flashy editing. Cursor moves deliberately. Dense metrics appear as a clean lower-third graphic; spoken captions stay to one crisp sentence per beat.
+**Format:** single screen capture, no music, plain captions, deliberate cursor, dense metrics as clean lower-thirds, one crisp sentence per beat.
 
 ---
 
-**0:00–0:05 — Live Demo Cold Open**
-- **Screen:** Open directly on the loaded **Priority Queue** at `https://mevlanayalcin.github.io/shelterboost-zero-cost/`. Ranked pets visible from `80.2%` down to `9.2%`.
-- **Action:** Cursor rests briefly on the top ranked row; no clicking.
-- **Caption:** "ShelterBoost runs entirely in the browser — this is the live tool."
+**0:00–0:15 — Personal Pet Photo → Keepsake Card → Overlooked Pet**
+- **Screen:** Open on the live **Lend Your Spotlight** tab.
+- **Action:** Drop a personal pet photo → Canvas renders a 1080×1350 Keepsake Card → the card pairs the pet with an overlooked shelter pet spotlight → click the shelter handoff and **Download `.ics` Monthly Reminder**.
+- **Caption:** "Celebrate your pet. Help another get noticed — your pet's card pairs with a shelter animal that needs visibility, with a direct handoff and a monthly reminder."
 
-**0:05–0:20 — Title & Problem**
-- **Screen:** 2–3s title card "ShelterBoost Zero-Cost". Cut to the PetFinder problem line: 14,993 profiles, 5,595 Rescuers.
-- **Action:** Return to the live tab.
-- **Caption:** "14,993 adoption profiles and 5,595 rescuers — with no cheap offline triage tool, ShelterBoost scores a listing from 29 intake fields, entirely in the browser."
+**0:15–0:35 — What It Is**
+- **Screen:** Spotlight gallery + switchable Priority Queue table of 12 synthetic pets, each with a real `.webp` portrait, plain frequency wording, concrete RM care goal, and "Demo campaign · No payment collected."
+- **Lower-third:** `3.90 MB browser fusion int8` · `within-shelter Top-20% 33.65%` · `+6.50 pp vs oldest-first` · `+14.12 pp vs random (507 shelters)`
+- **Caption:** "A zero-server static app that ranks shelter listings from 29 intake fields and a photo, entirely in the browser — this shipped fusion scores 33.65% Top-20% within-shelter precision across 507 held-out shelters."
 
-**0:20–0:50 — Tab 2: Intake & Photo Diagnostic**
-- **Screen:** Click **Intake & Photo Diagnostic**.
-- **Action:** Fill a synthetic listing. Open StateID dropdown, scroll `41324–41415`, pick one. Upload a sample photo → Canvas metrics appear. Run pHash duplicate check → result shown. Point to what-if tips.
-- **Caption:** "29 deployable features, browser Canvas photo metrics, a 64-bit DCT pHash duplicate guard at Hamming ≤ 8, and what-if sensitivity tips."
+**0:35–1:15 — Shelter Studio & Live WASM Vision ONNX**
+- **Screen:** Click **Shelter Studio & Photo Coach**.
+- **Action:** Load the sample dim intake photo → lazy-load `shelterboost_pawpularity_int8.onnx` (3.89 MB) → show live WASM latency in ms → click **1-Click Conservative Auto-Enhance** → show honest Before vs After ONNX re-score with delta and the `1.5`-pt noise-floor indicator → run pHash duplicate guard → open Batch CSV Triage and score the 20-pet sample → show Fair Spotlight `80/20` board and formula-safe CSV export.
+- **Caption:** "The 3.89 MB MobileNetV3-Small vision ONNX runs live in WASM, auto-enhance reports the true re-score delta including negative ones, and the 64-bit DCT pHash guard blocks near-duplicates."
 
-**0:50–1:20 — Tab 1: Priority Queue + WASM Inference**
-- **Screen:** Click **Priority Queue**.
-- **Action:** Point to ranked `P(wait > 30d)` column. At **0:58** cut to a 3-second pre-captured static screenshot of the Network panel showing the `shelterboost_adoption_int8.onnx` asset at `6,718` bytes loading. Return to live view. Point to the 25%-per-pet sponsor cap. Click a pledge → `SIMULATION` label.
-- **Lower-third graphic (shown during this beat):** `ROC-AUC 0.7412` · `Top-20% lift 2.01x` · `Brier 0.1713` · `strict nested QWK 0.3761` · `int8 parity Spearman 0.9992`
-- **Caption:** "Ranked by calibrated `P(wait > 30d)` from a 6,718-byte int8 ONNX model running via onnxruntime-web WASM — zero server, sponsor allocation capped at 25% per pet, pledge flow a labeled simulation."
+**1:15–1:40 — Local Bank-CSV Reconciliation & Abuse Model**
+- **Screen:** Click **Verification & Bank Reconciliation**.
+- **Action:** Load the sample bank CSV → match `SB-` reference codes strictly on-device → show Shelter-Confirmed Totals versus Unconfirmed Clicks → export aggregate-only JSON (zero donor PII) → scroll the 8-threat matrix.
+- **Caption:** "Receipts, not clicks — the local bank-CSV reconciler matches SB- reference codes on-device, exports aggregate-only totals, and untrusted card hashes can never set a payment destination."
 
-**1:20–1:55 — Tab 3: Anti-Abuse Trust Ledger**
-- **Screen:** Click **Anti-Abuse Trust Ledger**.
-- **Action:** Submit twice quickly → rate limiter + velocity burst trigger. Re-upload the same photo → pHash `Hamming ≤ 8` rejection. Show daily cap and pool cap counters.
-- **Caption:** "Sliding-window rate limiter, velocity burst detector, pHash duplicate rejection, daily and pool caps — client-side checks are demo logic; production payouts require server-side enforcement."
+**1:40–2:10 — 507-Shelter Proof & Leakage Evidence**
+- **Screen:** Click **Science, Costs & Pilot**.
+- **Action:** Scroll the dual-target benchmark table (separate `Speed == 4` and `Speed >= 3` columns) → point at the SVG within-shelter bar chart → highlight the leakage proof (`Naive 0.7679` vs `Grouped 0.7275`, `+0.0404` AUC prevented) → show the offline teacher row.
+- **Lower-third:** `Teacher QWK 0.4368` · `AUC 0.7756` · `Top-20% 37.03%` · `20+ pet shelters AUC 0.7711`
+- **Caption:** "Naive K-Fold inflates AUC by 0.0404; our grouped RescuerID plus pHash folds do not — and the offline multimodal teacher reaches QWK 0.4368 with Top-20% 37.03%."
 
-**1:55–2:25 — Tab 4: Costs & Validation**
-- **Screen:** Click **Costs & Validation**.
-- **Action:** Scroll cost table: $0.00 GPU/server, $0.00 DB, $0.00/mo static; modeled $0.45/mo at 100K users = $0.0045 per 1K. Then scroll to the validation table (`intake_only` vs `full_offline`) and the Pawpularity gate row.
-- **Caption:** "Zero marginal cost per 1,000 users, strict nested QWK 0.3761 on intake-only validation, and the Pawpularity ONNX gated off at CV Spearman 0.0297 because we don't ship noise."
+**2:10–2:30 — $0.00 Budget Deployment Proof**
+- **Screen:** Scroll the cost calculator; cut to a short Network-panel capture showing `<600 KB` cold supporter route, lazy `3.89 MB` vision ONNX, service-worker cache hit on reload.
+- **Action:** Toggle **Zero-Donation** scenario → show payment fee line and net shelter proceeds → point to `100 GB/month` GitHub Pages tier with Cloudflare Pages mirror.
+- **Caption:** "The supporter route loads under 600 KB, vision ONNX loads on demand and caches in the service worker, hosting stays at zero, and payment fees come off the shelter's own rail — even with zero donations, server cost is zero."
 
-**2:25–2:45 — Limitations & Close**
-- **Screen:** Scroll to Limitations block; highlight "not causal" line.
-- **Action:** Cut to closing title card showing both live URLs: `https://mevlanayalcin.github.io/shelterboost-zero-cost/` and `https://github.com/mevlanayalcin/shelterboost-zero-cost`.
-- **Caption:** "The model measures historical association, not causal donation lift; proving lift requires a randomized trial. Code MIT, docs CC BY 4.0, demo listings 100% synthetic."
+**2:30–2:45 — Limitations & Close**
+- **Screen:** Scroll the dedicated Limitations & Live Pilot section; cut to closing card with live URL and repo.
+- **Action:** Show both links.
+- **Caption:** "The benchmark is observational, not causal; a pre-registered 14-day pilot will publish null results verbatim. Code MIT, docs CC BY 4.0, demo listings 100% synthetic."
+
+**Total runtime:** 160 seconds.
