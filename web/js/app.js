@@ -3289,7 +3289,7 @@ function renderBudget() {
       summaryItem("Per new visitor", `${(econ.hosting.transferGbPerNewVisitor * 1024).toFixed(2)} MB`),
       summaryItem(
         "Measured transfer",
-        "672 KB core supporter route + lazy 3.90 MB Shelter Studio int8 ONNX (~4.51 MB total cold load)",
+        "580–672 KB core supporter route + lazy 3.90 MB Shelter Studio int8 ONNX (~4.57 MB origin cold load; WASM via CDN)",
       ),
     );
   }

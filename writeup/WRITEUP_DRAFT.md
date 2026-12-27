@@ -54,11 +54,11 @@ Zero marginal inference cost: compute runs on the visitor's CPU via WASM, with n
 
 | Cost line | Realistic figure |
 |---|---|
-| Initial supporter route (keepsake studio, no vision model) | `672 KB` measured cold load (live Chrome CDP; HTML/CSS/JS + demo `.webp`), zero ONNX — `~0.67 GB` per 1,000 uncached core visits |
+| Initial supporter route (keepsake studio, no vision model) | `580–672 KB` measured cold load (live Chrome CDP; HTML/CSS/JS + visible `.webp`), zero ONNX — `~0.58–0.67 GB` per 1,000 uncached core visits |
 | Lazy vision ONNX (`shelterboost_pawpularity_int8.onnx`) | `3.89 MB` fetched only when Shelter Studio runs; cached by service worker after first visit |
-| Shelter Studio total cold load | `~4.51 MB` (`3.90 MB` dual int8 ONNX + WASM runtime + core route) when opening Shelter Studio |
+| Shelter Studio origin cold load | `~4.57 MB` origin (`0.67 MB` core + `3.90 MB` dual int8 ONNX; `onnxruntime-web@1.20.1` WASM loaded & cached via jsDelivr CDN) |
 | Tabular int8 ONNX | `6.7 KB` |
-| Static hosting | GitHub Pages free tier (`100 GB/month` soft cap) with a Cloudflare Pages mirror (`$0.00` unlimited bandwidth) — `$0.00/month` at demo scale; e.g., `~1.8 GB` per 1,000 monthly visits at 60% Service Worker cache hit rate and 25% Studio usage, well within both allowances; modelled `$0.45/month` at 100K active users (`$0.0045` per 1K) |
+| Static hosting | GitHub Pages (`100 GB/month` soft cap) + Cloudflare Pages (`$0.00` unlimited bandwidth): at 60% Service Worker cache hit (`400` uncached/1,000) and 25% of uncached opening Studio (`100` ONNX loads), origin transfer is `400×0.67 + 100×3.90 = 0.66 GB` per 1,000 visits (worst-case 100% uncached Studio = `4.57 GB`); `$0.00/mo` at demo scale, modelled `$0.45/mo` at 100K active users (`$0.0045`/1K) |
 | Payment processing | Shelter-owned rail only; modelled example `~3%` processing fee (`RM`/USD), deducted before net shelter proceeds |
 | Zero-donation scenario | `$0.00` raised, `$0.00` hosting and inference outlay; optional staff time (e.g. `10 min/week`) is the only non-cash cost |
 
@@ -66,7 +66,7 @@ Illustrative base scenario (not a forecast): 6% conversion × `$18` average gift
 
 ## Limitations & Live Pilot
 
-The benchmark is observational: it shows fixed promotion slots land on historically long-stay pets more often than random or oldest-first order, not causal donation lift. Thresholds are dataset-specific, 5-class ordinal adoption speed keeps substantial irreducible variance even for the offline teacher (nested QWK `0.4507` upper bound), pHash duplicate checks miss semantic duplicates, and photo tips are score-sensitivity heuristics. Anti-abuse controls are client-side demonstration logic. A 14-day, `1:1` within-shelter randomized pilot protocol is pre-registered (`writeup/SHELTER_PILOT_PROTOCOL.md`, outreach to 1 shelter, Feb 10 onboarding cutoff); null or negative results will be published verbatim. Until then, no line here claims "boosts adoption by X%".
+The benchmark is observational: it shows fixed promotion slots land on historically long-stay pets more often than random or oldest-animal-first order, not causal donation lift. Thresholds are dataset-specific, 5-class ordinal adoption speed keeps substantial irreducible variance even for the offline teacher (nested QWK `0.4507` upper bound), pHash duplicate checks miss semantic duplicates, and photo tips are score-sensitivity heuristics. Anti-abuse controls are client-side demonstration logic. A 14-day, `1:1` within-shelter randomized pilot protocol is pre-registered (`writeup/SHELTER_PILOT_PROTOCOL.md`, 13 organizations contacted on `2026-12-27` seeking at least 1 pilot shelter, Feb 10 onboarding cutoff); null or negative results will be published verbatim. Until then, no line here claims "boosts adoption by X%".
 
 ## Reproducibility & Licenses
 
