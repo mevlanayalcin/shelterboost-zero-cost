@@ -86,3 +86,15 @@ video, and the writeup. A shipped, honest 0.41 is worth more than an unshipped 0
   - `top_3_slots_per_shelter` (`1,521` slots): `31.23%` vs Random `22.66%` (`+8.57 pp`, CI `[+6.84, +10.39]`, lift `1.378x`) and vs Oldest-first `28.60%` (`+2.63 pp`, CI `[+0.85, +4.40]`).
 - **Pre-registered 1-Shelter Pilot (`writeup/SHELTER_PILOT_PROTOCOL.md`):** Mid-Jan async email outreach to 1 real rescue/shelter (`N >= 20` active listings, 14-day `1:1` within-shelter stratified randomization, Feb 10 onboarding cutoff, verbatim reporting including null/negative outcomes).
 - **Mode:** Stay low-quota `autopilot` until `2027-02-01` auto-focus; final submission strictly via `~/.local/bin/compete-submit`.
+
+## 7. Completed Early at `$0.00` on Google Ironwood TPU v7x (2026-12-27)
+
+Steps 1–3 above were completed ahead of schedule at `$0.00` cost on the shared Ironwood TPU v7x community pool (`ici-2x2x2-b`, 16 TensorCores, strict fair-use `tpu-fair-submit`), and all raw Kaggle `.zip` files were deleted from NFS immediately after feature caching:
+
+- **Zero-leak vision embeddings (Apache-2.0):** `google/siglip-so400m-patch14-384` (`cos_sim=0.999989` vs PyTorch CPU) + `facebook/dinov2-large` (`cos_sim=0.999944`), combined with in-fold `TextLeakScrubber` + `SVD(64)` and strictly inner-OOF vision meta-features (`rescuer_overlap=0`, `phash_cross_fold=0`, `118` near-duplicate pairs).
+- **Multimodal Adoption CV (`artifacts/multimodal_ironwood_report.json`):**
+  - `intake_only_multimodal`: strict nested OOF QWK **`0.4368`** (beats the `0.41` stop-loss target by `+0.0268`, up from `0.3737` Kaggle v4 / `0.3589` SVD64 tabular), `Speed==4 (>100d)` ROC-AUC **`0.7756`** (`[0.7674, 0.7838]`), Brier `0.1620`, pooled top-20% lift **`2.15x`**; `507`-shelter paired cluster-bootstrap `top_20pct/shelter` **`36.02%`** (`+12.03 pp` vs random, `+6.23 pp` vs oldest); `Speed>=3 (>30d)` AUC `0.7242`, `top_20pct/shelter` **`60.38%`**.
+  - `full_offline_multimodal`: strict nested OOF QWK **`0.4507`**.
+- **Unlocked Browser Vision ONNX (`artifacts/vision_student_report.json`):**
+  - Ironwood Pawpularity Teacher: `RMSE 17.1841`, `Spearman 0.5182` (up from `0.0297`).
+  - Distilled `MobileNetV3-Small` (BSD-3-Clause) dual-head browser student (`web/models/shelterboost_pawpularity_int8.onnx`, **`3.89 MB`**, `< 15 MB` cap): 5-fold CV **`Spearman 0.3218`** (MLP, `RMSE 19.108`; Ridge `0.3447`, `RMSE 18.938`, clears `>= 0.25`), photo-only visual wait-risk `ROC-AUC 0.6422`, int8 parity **`Spearman 0.9996`** (`max_abs_diff 0.186`), `pawpularity_onnx_enabled: true`.

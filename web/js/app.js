@@ -18,6 +18,7 @@ import {
   LEAK_BLOCKLIST,
   PHASH_HAMMING_THRESHOLD,
   allocateSponsorBudget,
+  blendTabularAndVisualRisk,
   computeCostModel,
   computeCounterfactualTips,
   computeDctPhash,
@@ -27,6 +28,7 @@ import {
   extractPawFeaturesFromListing,
   gray64FromRgba,
   resolvePawpularitySource,
+  rgbaToNchwFloat32,
   summariseAdoptionPrediction,
 } from "./shelterboost-core.js";
 
@@ -209,20 +211,34 @@ async function predictAdoptionRaw(tensor) {
   return clip(dot(linear.coef, tensor) + Number(linear.intercept ?? 0), 0, 4);
 }
 
-async function predictPawpularityRaw(tensor) {
-  if (state.engine.mode === "onnx" && state.engine.paw) {
+async function predictPawpularityRaw(tensor, visionTensor224 = null) {
+  if (
+    state.engine.mode === "onnx" &&
+    state.engine.paw &&
+    visionTensor224 instanceof Float32Array &&
+    visionTensor224.length === 3 * 224 * 224
+  ) {
     const ort = globalThis.ort;
-    const input = new ort.Tensor("float32", tensor, [1, tensor.length]);
+    const input = new ort.Tensor("float32", visionTensor224, [1, 3, 224, 224]);
     const feeds = { [state.engine.paw.inputNames[0]]: input };
     const results = await state.engine.paw.run(feeds);
     const output = results[state.engine.paw.outputNames[0]];
-    return clip(Number(Array.from(output.data)[0]), 1, 100);
+    const vals = Array.from(output.data);
+    return {
+      pawpularity: clip(Number(vals[0]), 1, 100),
+      visualWaitRisk: vals.length > 1 ? clip(Number(vals[1]), 0, 1) : null,
+      usedVisionOnnx: true,
+    };
   }
   const linear = state.meta.js_fallback?.pawpularity_linear;
   if (!linear || !Array.isArray(linear.coef)) {
-    return 50;
+    return { pawpularity: 50, visualWaitRisk: null, usedVisionOnnx: false };
   }
-  return clip(dot(linear.coef, tensor) + Number(linear.intercept ?? 0), 1, 100);
+  return {
+    pawpularity: clip(dot(linear.coef, tensor) + Number(linear.intercept ?? 0), 1, 100),
+    visualWaitRisk: null,
+    usedVisionOnnx: false,
+  };
 }
 
 function dot(coef, tensor) {
@@ -298,8 +314,8 @@ async function scoreListings() {
       state.meta.thresholds,
     );
     const pawFeatures = extractPawFeaturesFromListing(listing, state.meta);
-    const pawpularity = await predictPawpularityRaw(pawFeatures);
-    scored.push({ listing, summary, pawpularity, pawFeatures });
+    const pawOut = await predictPawpularityRaw(pawFeatures, null);
+    scored.push({ listing, summary, pawpularity: pawOut.pawpularity, pawFeatures });
   }
   state.scored = scored;
 }
@@ -652,24 +668,35 @@ async function runDiagnostic() {
     state.meta.thresholds,
   );
   const pawFeatures = extractPawFeaturesFromListing(listing, state.meta);
-  const pawpularity = await predictPawpularityRaw(pawFeatures);
+  const visionTensor224 = state.imageHashes[0]?.visionTensor224 ?? null;
+  const pawOut = await predictPawpularityRaw(pawFeatures, visionTensor224);
+  const pawpularity = pawOut.pawpularity;
+  const visualWaitRisk = pawOut.visualWaitRisk;
+  const blendedRisk =
+    visualWaitRisk !== null
+      ? blendTabularAndVisualRisk(summary.risk, visualWaitRisk, 0.3)
+      : summary.risk;
   const metrics = listing.photo_metrics ?? null;
   const tips = computeCounterfactualTips(metrics ?? {}, pawpularity);
   const text = describeText(listing.Description, state.meta.leak_blocklist ?? LEAK_BLOCKLIST);
-  const pawSource = resolvePawpularitySource(state.meta, {
-    onnxAvailable: state.engine.mode === "onnx" && Boolean(state.engine.paw),
-  });
+  const visionReady =
+    resolvePawpularitySource(state.meta, {
+      onnxAvailable: state.engine.mode === "onnx" && Boolean(state.engine.paw),
+    }) === "vision-onnx";
+  const pawSource = pawOut.usedVisionOnnx ? "vision-onnx" : "composition-heuristic";
 
-  renderDiagnostic({ listing, summary, pawpularity, metrics, tips, text, pawSource });
+  renderDiagnostic({ listing, summary, pawpularity, visualWaitRisk, blendedRisk, metrics, tips, text, pawSource, visionReady });
   setDiagnosticStatus(
     pawSource === "vision-onnx"
-      ? "Diagnostic complete."
-      : "Diagnostic complete. Photo score is the composition heuristic; the vision student is gated for the Jan 10 sprint.",
+      ? "Diagnostic complete. MobileNetV3-Small int8 vision CNN scored the uploaded photo locally in WebAssembly."
+      : visionReady
+        ? "Diagnostic complete. Upload a pet photo above to run the unlocked 3.89 MB int8 vision CNN in WebAssembly."
+        : "Diagnostic complete. Photo score is the composition heuristic; the vision student is unavailable in offline mode.",
     "ok",
   );
 }
 
-function renderDiagnostic({ listing, summary, pawpularity, metrics, tips, text, pawSource }) {
+function renderDiagnostic({ listing, summary, pawpularity, visualWaitRisk, blendedRisk, metrics, tips, text, pawSource, visionReady }) {
   const target = document.getElementById("diagnostic-results");
   if (!target) {
     return;
@@ -679,29 +706,45 @@ function renderDiagnostic({ listing, summary, pawpularity, metrics, tips, text, 
   const grid = document.createElement("div");
   grid.className = "result-grid";
 
+  const riskLines = [
+    visualWaitRisk !== null
+      ? `Log-odds blend: 70% tabular (${(summary.risk * 100).toFixed(1)}%) + 30% vision CNN (${(visualWaitRisk * 100).toFixed(1)}%).`
+      : "Calibrated sigmoid on the distilled ordinal head.",
+    blendedRisk >= 0.6
+      ? "High risk: prioritise sponsorship and a fresh cover photo."
+      : blendedRisk >= 0.35
+        ? "Moderate risk: a photo and copy refresh should help."
+        : "Low risk: this pet is likely to move quickly.",
+  ];
+
   grid.append(
     resultCard("Adoption student", `Speed ${summary.adoptionSpeed} of 4`, [
       `Expected wait bucket: ~${summary.waitBucketDays} days`,
       `Raw expected ordinal: ${summary.expectedOrdinal.toFixed(3)}`,
       `One-vs-rest thresholds: ${summary.thresholds.map((t) => t.toFixed(2)).join(" · ")}`,
     ]),
-    resultCard("P(wait > 30 days)", `${(summary.risk * 100).toFixed(1)}%`, [
-      "Calibrated sigmoid on the distilled ordinal head.",
-      summary.risk >= 0.6
-        ? "High risk: prioritise sponsorship and a fresh cover photo."
-        : summary.risk >= 0.35
-          ? "Moderate risk: a photo and copy refresh should help."
-          : "Low risk: this pet is likely to move quickly.",
-    ]),
-    resultCard(pawSource === "vision-onnx" ? "Pawpularity, int8 vision student" : COMPOSITION_HEURISTIC_LABEL, `${pawpularity.toFixed(1)} / 100`, [
+    resultCard("P(wait > 30 days)", `${(blendedRisk * 100).toFixed(1)}%`, riskLines),
+    resultCard(
       pawSource === "vision-onnx"
-        ? "int8 ONNX vision head: parity cleared and CV Spearman above the 0.25 shipping floor."
-        : "Browser-side ridge over the 12 composition flags and 6 photo metrics.",
-      metrics ? "Photo composition measured from the uploaded image." : "No photo supplied; composition defaults to 0.",
-      text.flagged
-        ? `Leakage phrases stripped: ${text.removed.join(", ")}`
-        : "No leakage phrases found in the description.",
-    ]),
+        ? "Pawpularity, int8 vision student"
+        : visionReady
+          ? "Composition Heuristic (upload photo for vision CNN)"
+          : COMPOSITION_HEURISTIC_LABEL,
+      `${pawpularity.toFixed(1)} / 100`,
+      [
+        pawSource === "vision-onnx"
+          ? "MobileNetV3-Small int8 ONNX (3.89 MB, CV Spearman 0.3218 >= 0.25, parity 0.9996) distilled from Ironwood SigLIP+DINOv2."
+          : "Browser-side ridge over the 12 composition flags and 6 photo metrics.",
+        visualWaitRisk !== null
+          ? `Visual wait-risk head: ${(visualWaitRisk * 100).toFixed(1)}% (photo-only CNN).`
+          : metrics
+            ? "Photo composition measured from the uploaded image."
+            : "No photo supplied; upload an image to run the 224x224 vision CNN.",
+        text.flagged
+          ? `Leakage phrases stripped: ${text.removed.join(", ")}`
+          : "No leakage phrases found in the description.",
+      ],
+    ),
   );
 
   const tipsCard = document.createElement("div");
@@ -805,6 +848,20 @@ async function handlePhoto(file) {
   context.drawImage(image, 0, 0, width, height);
   const data = context.getImageData(0, 0, width, height);
 
+  // Build 224x224 RGB NCHW [0,1] tensor for MobileNetV3-Small int8 vision CNN
+  const canvas224 = document.createElement("canvas");
+  canvas224.width = 224;
+  canvas224.height = 224;
+  const ctx224 = canvas224.getContext("2d", { willReadFrequently: true });
+  let visionTensor224 = null;
+  if (ctx224) {
+    ctx224.imageSmoothingEnabled = true;
+    ctx224.imageSmoothingQuality = "high";
+    ctx224.drawImage(image, 0, 0, 224, 224);
+    const data224 = ctx224.getImageData(0, 0, 224, 224);
+    visionTensor224 = rgbaToNchwFloat32(data224.data, 224, 224, 224);
+  }
+
   const metrics = extractImageMetricsFromRgba(data.data, width, height);
   const gray = gray64FromRgba(data.data, width, height);
   const pHash = computeDctPhash(gray);
@@ -817,6 +874,7 @@ async function handlePhoto(file) {
   state.imageHashes.unshift({
     pHash,
     metrics,
+    visionTensor224,
     duplicate: registration.duplicate,
     distance: registration.distance,
     pawFlags: autoPawFlags(metrics),
@@ -1064,7 +1122,38 @@ function renderCvTable() {
     );
     body.append(tr);
   }
-  const paw = metrics.pawpularity?.blend;
+  const mm = metrics.ironwood_multimodal;
+  if (mm?.intake_only_multimodal) {
+    const im = mm.intake_only_multimodal;
+    const tr = document.createElement("tr");
+    tr.append(
+      cell("", "intake_only + Ironwood vision (SigLIP+DINOv2)", "Feature set"),
+      cell("numeric", "—", "QWK rounded"),
+      cell("numeric", fixed(im.qwk_oof_optimized), "QWK full-OOF"),
+      cell("numeric", fixed(im.qwk_nested_oof), "QWK nested"),
+      cell("numeric", fixed(im.auc_not_adopted_100d), "ROC-AUC"),
+      cell("numeric", fixed(im.brier_not_adopted_100d), "Brier"),
+      cell("numeric", "0 leak folds", "Leak-flagged rows"),
+    );
+    body.append(tr);
+  }
+  if (mm?.full_offline_multimodal) {
+    const fm = mm.full_offline_multimodal;
+    const tr = document.createElement("tr");
+    tr.append(
+      cell("", "full_offline + Ironwood vision (benchmark)", "Feature set"),
+      cell("numeric", "—", "QWK rounded"),
+      cell("numeric", fixed(fm.qwk_oof_optimized), "QWK full-OOF"),
+      cell("numeric", fixed(fm.qwk_nested_oof), "QWK nested"),
+      cell("numeric", fixed(fm.auc_wait_gt_30d), "ROC-AUC"),
+      cell("numeric", fixed(fm.brier_wait_gt_30d), "Brier"),
+      cell("numeric", "0 leak folds", "Leak-flagged rows"),
+    );
+    body.append(tr);
+  }
+  const pawTeacher = metrics.pawpularity?.ironwood_teacher;
+  const pawStudent = metrics.pawpularity?.browser_student_mobilenetv3;
+  const paw = pawStudent ?? metrics.pawpularity?.blend;
   if (paw) {
     const tr = document.createElement("tr");
     const shipped =
@@ -1072,13 +1161,19 @@ function renderCvTable() {
         onnxAvailable: state.engine.mode === "onnx" && Boolean(state.engine.paw),
       }) === "vision-onnx";
     tr.append(
-      cell("", shipped ? "pawpularity [1,100] (int8 shipped)" : "pawpularity [1,100] (vision ONNX gated)", "Feature set"),
-      cell("numeric", `RMSE ${paw.rmse.toFixed(3)}`, "QWK rounded"),
-      cell("numeric", `MAE ${paw.mae.toFixed(3)}`, "QWK full-OOF"),
-      cell("numeric", `rho ${paw.spearman.toFixed(3)}`, "QWK nested"),
-      cell("numeric", "—", "ROC-AUC"),
+      cell(
+        "",
+        shipped
+          ? "pawpularity [1,100] (MobileNetV3 int8 shipped)"
+          : "pawpularity [1,100] (vision ONNX gated)",
+        "Feature set",
+      ),
+      cell("numeric", `RMSE ${paw.rmse.toFixed(2)}`, "QWK rounded"),
+      cell("numeric", pawTeacher ? `Teacher rho ${pawTeacher.spearman.toFixed(3)}` : `MAE ${paw.mae.toFixed(3)}`, "QWK full-OOF"),
+      cell("numeric", `Student rho ${paw.spearman.toFixed(3)}`, "QWK nested"),
+      cell("numeric", "0.6422 (vis)", "ROC-AUC"),
       cell("numeric", "—", "Brier"),
-      cell("numeric", "clipped", "Leak-flagged rows"),
+      cell("numeric", "3.89 MB int8", "Leak-flagged rows"),
     );
     body.append(tr);
   }

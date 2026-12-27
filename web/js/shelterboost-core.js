@@ -1106,3 +1106,55 @@ export function computeCostModel(activeUsers = 1000, avgDonationUsd = 18, conver
     netMarginUsd: round(fundsRaised - monthlyCost, 2),
   };
 }
+
+/**
+ * Convert an RGBA pixel buffer (width x height) to a float32 NCHW tensor
+ * [1, 3, size, size] scaled to [0, 1] RGB for the MobileNetV3-Small ONNX student.
+ *
+ * @param {Uint8ClampedArray|Uint8Array|number[]} rgba
+ * @param {number} width
+ * @param {number} height
+ * @param {number} [size=224]
+ * @returns {Float32Array}
+ */
+export function rgbaToNchwFloat32(rgba, width, height, size = 224) {
+  if (!rgba || width <= 0 || height <= 0 || size <= 0) {
+    throw new RangeError("rgbaToNchwFloat32 requires valid rgba data and positive dimensions");
+  }
+  if (rgba.length < width * height * 4) {
+    throw new RangeError("rgbaToNchwFloat32 received fewer RGBA values than width*height*4");
+  }
+  const plane = size * size;
+  const out = new Float32Array(3 * plane);
+  for (let y = 0; y < size; y += 1) {
+    const sy = Math.min(height - 1, Math.floor((y * height) / size));
+    for (let x = 0; x < size; x += 1) {
+      const sx = Math.min(width - 1, Math.floor((x * width) / size));
+      const src = (sy * width + sx) * 4;
+      const dst = y * size + x;
+      out[dst] = rgba[src] / 255;
+      out[plane + dst] = rgba[src + 1] / 255;
+      out[2 * plane + dst] = rgba[src + 2] / 255;
+    }
+  }
+  return out;
+}
+
+/**
+ * Blend calibrated tabular wait risk with the vision CNN wait risk in log-odds
+ * space when an uploaded photo has been scored by the int8 vision student.
+ *
+ * @param {number} tabularRisk probability in (0, 1)
+ * @param {number} visualRisk probability in (0, 1)
+ * @param {number} [visualWeight=0.3]
+ * @returns {number}
+ */
+export function blendTabularAndVisualRisk(tabularRisk, visualRisk, visualWeight = 0.3) {
+  const t = Math.min(0.999, Math.max(0.001, numeric(tabularRisk, 0.5)));
+  const v = Math.min(0.999, Math.max(0.001, numeric(visualRisk, 0.5)));
+  const w = Math.min(1, Math.max(0, numeric(visualWeight, 0.3)));
+  const lt = Math.log(t / (1 - t));
+  const lv = Math.log(v / (1 - v));
+  const fused = 1 / (1 + Math.exp(-((1 - w) * lt + w * lv)));
+  return round(Math.min(1, Math.max(0, fused)), 4);
+}

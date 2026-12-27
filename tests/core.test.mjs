@@ -36,6 +36,8 @@ import {
   hammingDistanceHex,
   isDuplicatePhash,
   resolvePawpularitySource,
+  rgbaToNchwFloat32,
+  blendTabularAndVisualRisk,
   scrubDescription,
   summariseAdoptionPrediction,
 } from "../web/js/shelterboost-core.js";
@@ -815,4 +817,35 @@ test("app.js creates the vision session only behind the gate", () => {
   assert.equal(source.split("InferenceSession.create(pawPath").length - 1, 1, "exactly one guarded paw session");
   assert.match(source, /COMPOSITION_HEURISTIC_LABEL/);
   assert.match(source, /resolvePawpularitySource/);
+});
+
+test("rgbaToNchwFloat32 produces a normalized [1,3,size,size] float32 RGB tensor", () => {
+  const rgba = new Uint8ClampedArray([
+    255, 0, 128, 255, 0, 255, 64, 255,
+    128, 64, 0, 255, 255, 255, 255, 255,
+  ]);
+  const out = rgbaToNchwFloat32(rgba, 2, 2, 2);
+  assert.equal(out.length, 3 * 2 * 2);
+  assert.ok(Math.abs(out[0] - 1.0) < 1e-5);
+  assert.ok(Math.abs(out[4 + 1] - 1.0) < 1e-5);
+  assert.ok(Math.abs(out[8 + 3] - 1.0) < 1e-5);
+  assert.throws(() => rgbaToNchwFloat32(rgba, 0, 2, 2), RangeError);
+});
+
+test("blendTabularAndVisualRisk fuses probabilities smoothly in log-odds space", () => {
+  const mid = blendTabularAndVisualRisk(0.5, 0.5, 0.3);
+  assert.equal(mid, 0.5);
+  const higher = blendTabularAndVisualRisk(0.4, 0.8, 0.3);
+  const lower = blendTabularAndVisualRisk(0.4, 0.1, 0.3);
+  assert.ok(higher > 0.4 && higher < 0.8);
+  assert.ok(lower < 0.4 && lower > 0.1);
+});
+
+test("unlocked vision student ships under 15 MB with cleared parity and CV Spearman", () => {
+  const meta = JSON.parse(readText("models/shelterboost_meta.json"));
+  assert.equal(meta.pawpularity_onnx_enabled, true);
+  assert.ok(meta.pawpularity_gate.cv_spearman >= 0.25);
+  assert.equal(meta.pawpularity_student.parity.parity_ok, true);
+  assert.deepEqual(meta.pawpularity_student.input_shape, [1, 3, 224, 224]);
+  assert.ok(meta.pawpularity_student.file_size_bytes < 15 * 1024 * 1024);
 });

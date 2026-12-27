@@ -362,9 +362,9 @@
               <label for="photo-input">Photo (optional, stays on this device)</label>
               <input type="file" id="photo-input" name="photo" accept="image/*" aria-describedby="photo-help" />
               <p class="help" id="photo-help">
-                Any JPEG or PNG. The image is drawn to an offscreen canvas to compute composition metrics
-                and a 64-bit perceptual hash. The photo score is a composition heuristic until the vision
-                ONNX student clears its int8 parity and Spearman gate for the Jan 10 sprint.
+                Any JPEG or PNG. The image stays on this device: an offscreen canvas computes composition
+                metrics, a 64-bit DCT perceptual hash, and a 224×224 RGB tensor scored locally by the
+                unlocked 3.89 MB MobileNetV3-Small int8 ONNX vision student in WebAssembly.
               </p>
               <div class="dropzone" id="photo-dropzone">
                 <p>Drop a photo here, or use the file picker above.</p>
@@ -378,8 +378,8 @@
 
         <div class="results" id="diagnostic-results" aria-live="polite">
           <p class="empty">
-            Run a diagnostic to see the adoption student, the composition heuristic photo score, and the
-            duplicate-photo guard.
+            Run a diagnostic to see the adoption student, the on-device int8 vision CNN photo score, and
+            the duplicate-photo guard.
           </p>
         </div>
       </section>
@@ -530,16 +530,17 @@
             require server-side enforcement and payment-processor webhooks.
           </li>
           <li>
-            <strong>Gated vision score:</strong> the standalone Pawpularity int8 ONNX is held back
-            while its tabular-only CV Spearman stays below 0.25; photo tips currently use browser
-            canvas composition heuristics and represent score-sensitivity hints, not guaranteed
-            adoption acceleration.
+            <strong>Distilled vision student &amp; sensitivity hints:</strong> the browser-side 3.89 MB
+            MobileNetV3-Small int8 ONNX vision student (distilled from frozen Apache-2.0 SigLIP-SO400M +
+            DINOv2-Large teachers on Ironwood TPU v7x; Pawpularity CV Spearman 0.3218 / teacher 0.5182;
+            int8 parity Spearman 0.9996) scores uploaded photos locally. Photo tips reflect historical
+            score-sensitivity hints, not guaranteed adoption acceleration.
           </li>
         </ul>
 
         <h3>Attestations</h3>
         <ul class="attestations">
-          <li>MIT licence, no attribution required beyond the LICENSE file.</li>
+          <li>MIT licence for code and web app; CC BY 4.0 for documentation; Apache-2.0 attribution for frozen SigLIP-SO400M / DINOv2-Large teachers and BSD-3-Clause for MobileNetV3-Small weights.</li>
           <li>Zero API keys in the repository, the web app, or the model metadata.</li>
           <li>Zero calls to petfinder.my; demo listings are hand-written fiction.</li>
           <li>Datasets never leave the training host and are never shipped to the browser.</li>
