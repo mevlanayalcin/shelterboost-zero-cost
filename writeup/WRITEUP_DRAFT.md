@@ -1,31 +1,27 @@
-# ShelterBoost Zero-Cost v2.0 — Celebrate Your Pet. Help Another Get Noticed.
+# ShelterBoost Zero-Cost
 
-**Tags:** `onnx`, `webapp`, `multimodal`, `calibration`, `grouped-validation`, `socialimpact`, `budget-deployment`
+A rescue can feature only a few pets each week. Which animals are most likely to be waiting months from now? And how can a pet owner help one of them today?
 
-## The Hook & What Ships Today
+[Open ShelterBoost](https://mevlanayalcin.github.io/shelterboost-zero-cost/) and try the sample pet. A keepsake card pairs your pet with a shelter animal. Share the PNG, copy a caption, or save a monthly reminder. The support panel gives you a reference that a rescue can check against its own bank statement. All 12 demo listings are fictional and the demo collects no money.
 
-**Celebrate your pet. Help another get noticed.** A supporter uploads a photo of their own pet, turns it into a shareable 1080×1350 keepsake card, and the same card pairs that pet with an overlooked shelter animal that needs visibility. The shelter receives a direct handoff link plus an optional `.ics` monthly reminder, and every campaign uses a copyable `SB-<PETID>-<TAG>` reference code.
+## What changes with the same number of slots?
 
-Behind the card is the deployed stack, tested at zero server cost:
+We treated each rescuer with at least five listings as a shelter group and reserved the top 20% of each group for promotion. Across **507 groups**, that gave us **1,569 slots** among **7,924 listings**. We asked how often a selected pet had no adoption recorded by day 100.
 
-- **Shipped browser fusion (`3.90 MB`, Tabular int8 + MobileNetV3-Small Vision int8):** within-shelter Top-20% precision **`33.65%`** across **507 held-out shelters** — **`+6.50 pp` (`1.24×`)** over oldest-animal-first and **`+14.12 pp` (`1.72×`, unrounded `33.652% − 19.535%`)** over random order. On shelters with 20+ listings, `Speed == 4` AUC is **`0.7711`** (Brier `0.1330`).
-- **Offline multimodal teacher** (Ironwood TPU v7x: SigLIP-SO400M-384 + DINOv2-Large + SVD64): strict nested **QWK `0.4368`**, `Speed == 4` **AUC `0.7756`**, within-shelter Top-20% **`37.03%`**.
-- **Reproducible local-first product:** four accessible tabs — Lend Your Spotlight, Shelter Studio & Photo Coach, Verification & Bank Reconciliation, Science/Costs/Pilot — running ONNX Runtime Web WASM, service-worker caching, and zero API keys.
+- Oldest-animal-first ranking selected **426** such pets (**27.15%**).
+- Ranking by the browser model’s score selected **528** (**33.65%**). The difference was **+6.50 percentage points** with a paired 95% bootstrap interval of **+3.29 to +10.21 points**.
+- Random selection averaged **19.54%**. The score advantage was **+14.12 points**, calculated before rounding.
+- Reserving 20% of slots for rotation brought precision to **31.95%**. A shelter trades some concentration on predicted long waits for a way to give other pets a turn. Staff can pin or exclude listings.
 
-No raw Competition Data is bundled, no live `petfinder.my` requests occur, and all 12 demo listings are synthetic.
+These are historical selection results. They tell us which pets would have appeared in the available slots. They cannot tell us whether a post changed an adoption or generated a donation.
 
-## Zero-Leakage Validation
+## How we tested the ranking
 
-Two leak vectors were closed on the 14,993-row starter data (`5,595` rescuers):
+The adoption data contain 14,993 listings from 5,595 rescuers. We joined listings sharing a `RescuerID` or a near-duplicate photo into connected groups before splitting the data into five folds. A 64-bit perceptual hash with Hamming distance at most 8 identified 118 near-duplicate pairs. No rescuer or detected pair crossed folds. We use rescuer IDs as a proxy because one account need not correspond to a single shelter.
 
-1. **Group leakage.** Union-find clusters join pets sharing a `RescuerID` or a near-duplicate photo (`118` pairs at pHash Hamming `<= 8`, `0` spanning clusters). `StratifiedGroupKFold(5)` audits `group_leak_folds=0`, `phash_leak_folds=0`, `cross_fold_phash_pairs=0`, `rescuer_overlap=0`.
-2. **Text leakage.** An in-fold blocklist scrubber strips outcome phrases (`adopted`, `reserved`, `home found`, `rehomed`, `urgent`, `fostered out`, etc.), flagging `1,460 / 14,993` rows (`9.74%`). An in-fold TF-IDF `|Pearson corr| > 0.15` filter dropped `0` extra n-grams.
+A LightGBM comparison illustrates why grouping matters. The same 100-day task scored AUC **0.7679** on naive folds and **0.7275** on grouped folds, a gap of **0.0404**. The text scrubber flagged 1,460 descriptions (9.74%) for phrases such as “home found”. An additional fold-specific correlation filter removed no further terms. Intake models exclude quantity, fee, video count and photo count, which can change after a listing goes live.
 
-**Leakage proof:** the same LightGBM target scored **`0.7679` AUC** under naive K-Fold versus **`0.7275`** under grouped `RescuerID + pHash` folds — **`+0.0404` AUC of inflated performance prevented**. Naive CV flatters a model that memorises rescuer style and duplicate photos; grouped CV is the only number reported below.
-
-## Standardized Benchmark Ladder (All 8 Rows, Separate Targets)
-
-All rows share the same held-out folds. `Speed == 4` = no adoption recorded by 100 days (prevalence `28.0%`, right-censored, primary target). `Speed >= 3` = no adoption recorded by 30 days (prevalence `49.7%`, secondary target). Columns never mix targets. `WS Top-20%` is within-shelter Top-20% precision across the 507 shelters with `>= 5` listings (`7,924` rows); `—` marks rows where that fixed-budget slice is not defined.
+**S4** means no adoption recorded by day 100 (`AdoptionSpeed == 4`, 28.0% prevalence). Later outcomes are unknown. **S3** means no adoption recorded by day 30 (`AdoptionSpeed >= 3`, 49.7%). **WS** measures precision within each shelter’s slot budget, pooled across slots. **QWK** measures agreement across all five speed classes with nested thresholds. A dash means the result was unavailable.
 
 | Row | Model | QWK (nested) | S4 AUC | S4 PR-AUC | S4 Brier | S4 WS Top-20% | S3 AUC | S3 PR-AUC | S3 Brier | S3 WS Top-20% |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -34,42 +30,40 @@ All rows share the same held-out folds. `Speed == 4` = no adoption recorded by 1
 | B2 | 5-feature logistic regression | — | 0.6389 | 0.3641 | 0.1956 | 26.83% | 0.6111 | 0.5785 | 0.2424 | 54.56% |
 | B3 | Shipped tabular int8 (`6.7 KB`) | — | 0.7056 | 0.4797 | 0.1808 | 32.12% | 0.6665 | 0.6608 | 0.2311 | 60.48% |
 | B4 | Shipped vision int8 (`3.89 MB`, photo only) | — | 0.6590 | 0.4245 | 0.1918 | 28.81% | 0.6263 | 0.6087 | 0.2424 | 56.15% |
-| **B5** | **Shipped fusion int8 (`3.90 MB`)** | — | **0.7264** | **0.5081** | **0.1747** | **33.65%** | **0.6810** | **0.6747** | **0.2248** | **61.12%** |
+| **B5** | **Shipped fusion int8 (`3.9 MB`)** | — | **0.7264** | **0.5081** | **0.1747** | **33.65%** | **0.6810** | **0.6747** | **0.2248** | **61.12%** |
 | B6 | Offline multimodal teacher (intake + SigLIP + DINOv2) | **0.4368** | 0.7756 | 0.5651 | 0.1620 | 37.03% | 0.7242 | 0.7174 | 0.2122 | 65.01% |
 | B7 | Offline full-listing upper bound | **0.4507** | 0.7709 | 0.5554 | 0.1680 | 34.48% | 0.7286 | 0.7207 | 0.2107 | — |
 
-B5 fusion uses `sigmoid(intercept + w_tab·logit(p_tab) + w_vis·logit(p_vis) + missing_photo_adjustment)` with `p100 <= p30` enforced. B3/B4/B5 outer-fold metrics evaluate the exact fold-matched student architecture and nested calibration pipeline prior to final full-data int8 export, paired with the exact shipped ONNX SHA-256 digests (adoption `f9fb0653...`, vision `b97b70a4...`) and fp32-vs-int8 parity (`Spearman 0.9992` / `0.9996`). B5 calibration is tight: `ECE@10bin = 0.0077` (S4) and `0.0079` (S3). Subgroup errors remain visible (`no_photo` S4 AUC `0.5961` versus `has_photo` `0.7208`; cats `0.7067`, dogs `0.7433`).
+B5 combines tabular and image scores with a calibrated logistic model. A missing photo has its own adjustment, and the estimated 100-day probability cannot exceed the 30-day probability. Expected calibration error across ten bins was 0.0077 for S4 and 0.0079 for S3. S4 AUC was 0.7711 for shelters with at least 20 listings, but just 0.5961 across listings without photos. Staff should review those cases directly.
 
-## Vision Student & Photo Coach
+The browser uses a sigmoid fitted to S4. For S3 it adjusts the tabular log odds using the difference in target prevalence on the log-odds scale. The app labels this an approximation. The S3 benchmark evaluates the separate historical target.
 
-Tabular-only Pawpularity failed (`Spearman 0.0297`) and could not ship. With Ironwood embeddings, the teacher reached 5-fold `RMSE 17.1841`, `Spearman 0.5182`; a **MobileNetV3-Small** dual-head CNN distils to `[1, 3, 224, 224] -> [pawpularity_1_100, visual_wait_risk_0_1]` at **`3.89 MB`**, CV `Spearman 0.3218` (Ridge `0.3447`), parity `Spearman 0.9996` (`max_abs_diff 0.186` on `[1,100]`, `0.0057` on `[0,1]`). ONNX runs live in WASM on demand; in the 14-image dose-response set the Pawpularity noise floor is `0.118` SD, so the cover picker declares "too close to call" below a `1.5`-point gap and auto-enhance reports positive, neutral, or negative deltas honestly.
+The table reports held-out estimates for the model designs. The final browser files are separate int8 exports. Rank correlation between floating-point and int8 predictions was 0.9992 for the tabular model and 0.9996 for the photo score. The larger SigLIP and DINOv2 teacher runs offline.
 
-## Receipts, Not Clicks — Anti-Abuse & Reconciliation
+## What a volunteer sees
 
-Clicks are not money. The supporting flow records copyable `SB-` reference codes only and labels every demo card **"Demo campaign · No payment collected."** A local bank/DuitNow statement CSV reconciler matches `SB-<PETID>-<TAG>` on-device to produce per-pet confirmed counts and RM totals plus unmatched rows, exporting aggregate-only JSON with zero donor names, accounts, or PII. A threat model covers 8 abuse paths with real controls and explicit residual gaps: untrusted `#card=` hashes strip any payment URL, IBAN, or `http(s):` field, so destinations can only come from same-origin allowlisted config; CSV export neutralises formula injection (`=`, `+`, `-`, `@`); duplicate photos are rejected at pHash Hamming `<= 8`; the verification harness exercises rate-limit, velocity-burst, and daily/pool caps. Client-side checks are demonstration logic — production payouts still require server-side enforcement.
+In **Shelter Studio**, try the dim intake photo and select Auto-Enhance. The browser scores the original and edited pixels with MobileNetV3-Small. A lower score remains visible. In a separate check on 14 images, enhancing dimmed photos changed Pawpularity by **−0.512 points** on average. The cover picker treats gaps below 1.5 points as ties. Its score is a cue for human review.
 
-## Honest Budget Deployment Economics
+The five-fold Pawpularity rank correlation was 0.0297 for the tabular baseline, 0.3218 for the browser vision student and 0.5182 for the offline teacher. A photo score cannot measure a pet’s suitability for adoption.
 
-Zero marginal inference cost: compute runs on the visitor's CPU via WASM, with no server, no database, and no API keys.
+For a full intake, the sample shelter CSV shows how to rank listings, adjust the 80/20 rotation and export a card, shared preview link or spreadsheet. Shared previews cannot set payment destinations. The CSV exporter neutralizes spreadsheet formulas.
 
-| Cost line | Realistic figure |
-|---|---|
-| Initial supporter route (keepsake studio, no vision model) | `580–672 KB` measured cold load (live Chrome CDP; HTML/CSS/JS + visible `.webp`), zero ONNX — `~0.58–0.67 GB` per 1,000 uncached core visits |
-| Lazy vision ONNX (`shelterboost_pawpularity_int8.onnx`) | `3.89 MB` fetched only when Shelter Studio runs; cached by service worker after first visit |
-| Shelter Studio origin cold load | `~4.57 MB` origin (`0.67 MB` core + `3.90 MB` dual int8 ONNX; `onnxruntime-web@1.20.1` WASM loaded & cached via jsDelivr CDN) |
-| Tabular int8 ONNX | `6.7 KB` |
-| Static hosting | GitHub Pages (`100 GB/month` soft cap) + Cloudflare Pages (`$0.00` unlimited bandwidth): at 60% Service Worker cache hit (`400` uncached/1,000) and 25% of uncached opening Studio (`100` ONNX loads), origin transfer is `400×0.67 + 100×3.90 = 0.66 GB` per 1,000 visits (worst-case 100% uncached Studio = `4.57 GB`); `$0.00/mo` at demo scale, modelled `$0.45/mo` at 100K active users (`$0.0045`/1K) |
-| Payment processing | Shelter-owned rail only; modelled example `~3%` processing fee (`RM`/USD), deducted before net shelter proceeds |
-| Zero-donation scenario | `$0.00` raised, `$0.00` hosting and inference outlay; optional staff time (e.g. `10 min/week`) is the only non-cash cost |
+## What counts as support?
 
-Illustrative base scenario (not a forecast): 6% conversion × `$18` average gift = `$1,080` gross per 1,000 active users, `$0.00` inference/database.
+A click records interest. A shelter can match an `SB-` reference against its own bank or DuitNow statement on the device. Try the sample bank CSV to see matched totals and unresolved entries. The JSON export omits donor names and account numbers. The shelter retains custody of funds.
 
-## Limitations & Live Pilot
+A local file cannot prove that a bank issued it. The demo illustrates duplicate checks and contribution limits. A real payout system would require independent settlement verification and server-side enforcement.
 
-The benchmark is observational: it shows fixed promotion slots land on historically long-stay pets more often than random or oldest-animal-first order, not causal donation lift. Thresholds are dataset-specific, 5-class ordinal adoption speed keeps substantial irreducible variance even for the offline teacher (nested QWK `0.4507` upper bound), pHash duplicate checks miss semantic duplicates, and photo tips are score-sensitivity heuristics. Anti-abuse controls are client-side demonstration logic. A 14-day, `1:1` within-shelter randomized pilot protocol is pre-registered (`writeup/SHELTER_PILOT_PROTOCOL.md`, 13 organizations contacted on `2026-12-27` seeking at least 1 pilot shelter, Feb 10 onboarding cutoff); null or negative results will be published verbatim. Until then, no line here claims "boosts adoption by X%".
+## What it costs
 
-## Reproducibility & Licenses
+The static app needs no API keys or inference server. Personal photos and statements stay on the device. The supporter view uses precomputed photo scores. Shelter Studio loads both ONNX files on demand, totaling **3,892,889 bytes**. The browser runs inference in WebAssembly.
 
-Walkthrough video: `media/shelterboost_walkthrough_v2.mp4` (`160.07s <= 165s`, `7.2 MB`, `1920x1080` narrated, captions `media/walkthrough_v2.srt`; YouTube upload link attached at final Kaggle submission before `2027-02-28`). Kaggle Notebook: `https://www.kaggle.com/code/mevlanayaln/shelterboost-zero-cost-grouped-cv-int8-onnx`. Repo: `https://github.com/mevlanayalcin/shelterboost-zero-cost`. Live demo: `https://mevlanayalcin.github.io/shelterboost-zero-cost/`. All numbers come from `web/models/shelterboost_meta.json`. Code MIT; docs CC BY 4.0; upstream weights Apache-2.0 (SigLIP-SO400M-384, DINOv2-Large) and BSD-3-Clause (MobileNetV3-Small) with attribution in `web/assets/ATTRIBUTION.md`. Zero live scraping, zero API keys, zero raw Competition Data redistributed.
+For 1,000 visits, the calculator budgets 672 KB per uncached supporter view. If 60% of visits are cached and 25% of uncached visits open Studio, the origin serves 400 core loads and 100 model downloads, about **0.66 GB**. This estimate excludes the runtime served by a CDN.
 
-**Pilot outreach status (`2026-12-27`):** Wave 1 async email outreach has been sent to 13 organizations (10 Malaysian shelters/rescues + 3 Turkish usability partners, sourced exclusively from each organization's own public website; 0 replies recorded at send time; follow-up scheduled `2027-01-02`; full protocol in `writeup/SHELTER_PILOT_PROTOCOL.md`).
+The base example assumes 8% of visitors reach the handoff, 25% of those complete a gift, and the average gift is RM 20. That yields RM 400 gross. A 2.5% fee and 30 minutes of staff time per week at RM 22 per hour leave **RM 342.33**. With no gifts, the same optional labor costs **RM 47.67**. Hosting at demo scale and server inference each cost **$0.00** in both scenarios. The gift rates are illustrative.
+
+## Field test and reproducibility
+
+We emailed 10 Malaysian shelters and rescues and 3 Turkish usability partners on 27 December 2026. We have no pilot outcomes. The [14-day pilot protocol](https://github.com/mevlanayalcin/shelterboost-zero-cost/blob/master/writeup/SHELTER_PILOT_PROTOCOL.md) compares the shelter’s usual posting choices with model-guided promotion. We will report inquiries, tagged contributions and staff workload, including null or negative results.
+
+The [Kaggle notebook](https://www.kaggle.com/code/mevlanayaln/shelterboost-zero-cost-grouped-cv-int8-onnx) separates CPU validation from saved multimodal results. The [repository](https://github.com/mevlanayalcin/shelterboost-zero-cost) includes the static app, test suites, narrated walkthrough and [model metadata](https://github.com/mevlanayalcin/shelterboost-zero-cost/blob/master/web/models/shelterboost_meta.json). No raw competition data or live listings are redistributed. Code is MIT and documentation is CC BY 4.0. [Upstream licenses](https://github.com/mevlanayalcin/shelterboost-zero-cost/blob/master/web/assets/ATTRIBUTION.md) apply to the original weights.

@@ -2,7 +2,7 @@
  * ShelterBoost Zero-Cost — v2.0 UI layer.
  *
  * Tab 1 (Lend Your Spotlight) boots in Fast Mode using precomputed int8 photo
- * scores so the donor experience loads quickly. The 3.89 MB MobileNetV3-Small
+ * scores paired with local tabular coefficients. The 3.89 MB MobileNetV3-Small
  * int8 vision ONNX model is lazy-loaded only when the user opens Tab 2,
  * uploads a photo, or presses Run Live Vision ONNX. If onnxruntime-web cannot
  * load (offline, CDN blocked), predictions degrade to the pure-JS coefficients
@@ -30,24 +30,26 @@ import {
   encodeCardHash,
   evaluateCoverCandidates,
   exportSafeCsv,
+  extractFeaturesFromCsvRow,
   extractFeaturesFromListing,
   extractImageMetricsFromRgba,
   extractPawFeaturesFromListing,
   formatRiskPlainLanguage,
-  fuseCalibratedRisks,
+  fuseListingRisks,
   gray64FromRgba,
   parseShelterCsv,
   reconcileBankStatementCsv,
   resolvePawpularitySource,
   rgbaToNchwFloat32,
   summariseAdoptionPrediction,
-} from "./shelterboost-core.js";
+} from "./shelterboost-core.js?v=3";
 
 import {
   applyConservativeAutoEnhance,
   renderKeepsakeCard,
   renderShelterSponsorCard,
-} from "./keepsake-canvas.js";
+  shareOrSaveKeepsake,
+} from "./keepsake-canvas.js?v=3";
 
 const META_URL = "models/shelterboost_meta.json";
 const DEMO_URL = "data/demo_listings.json";
@@ -58,7 +60,7 @@ const SAMPLE_DIM_URL = "assets/demo/sample_dim_intake.webp";
 const USD_RATE = 4.45;
 const MAX_CANVAS_EDGE = 1024;
 const COVER_MAX = 3;
-const NOISE_FLOOR_PAW = 1.5;
+const COVER_TIE_THRESHOLD = 1.5;
 
 const state = {
   meta: null,
@@ -83,7 +85,6 @@ const state = {
   imageHashes: [],
   keepsake: {
     ownerPhoto: null,
-    ownerImg: null,
     shelterPet: null,
     shelterImg: null,
     template: "passing-spotlight",
@@ -97,7 +98,6 @@ const state = {
     color1: 2,
     candidates: [],
     winnerIndex: -1,
-    enhancedCanvas: null,
     enhancedDataUrl: null,
     evaluating: false,
   },
@@ -120,8 +120,10 @@ const state = {
 /* Boot                                                                        */
 /* -------------------------------------------------------------------------- */
 
+let dataReady;
+let engineReady;
+
 document.addEventListener("DOMContentLoaded", () => {
-  registerServiceWorker();
   bindTabs();
   bindCurrency();
   bindKeepsake();
@@ -132,7 +134,8 @@ document.addEventListener("DOMContentLoaded", () => {
   bindBank();
   bindTrustButtons();
   bindBudget();
-  init().catch((error) => fail(error));
+  dataReady = init().catch((error) => fail(error));
+  dataReady.then(registerServiceWorker);
 });
 
 function registerServiceWorker() {
@@ -155,7 +158,7 @@ async function init() {
   populateCatalogs();
   bindDescriptionAudit();
   await loadListings();
-  await initEngine();
+  state.engine.mode = "preview";
   await scoreListings();
   await pairKeepsakeShelter();
   renderGallery();
@@ -168,7 +171,6 @@ async function init() {
   setEngineBadge();
   document.getElementById("diagnostic-status").textContent = "";
   await maybeLoadHashCard();
-  await previewSampleKeepsake();
   globalThis.addEventListener("hashchange", () => {
     maybeLoadHashCard().catch(() => undefined);
   });
@@ -205,7 +207,7 @@ function createLedger() {
 }
 
 async function loadMeta() {
-  const response = await fetch(META_URL, { cache: "no-store" });
+  const response = await fetch(META_URL);
   if (!response.ok) {
     throw new Error(`could not load ${META_URL} (HTTP ${response.status}).`);
   }
@@ -216,7 +218,7 @@ async function loadMeta() {
 }
 
 async function loadListings() {
-  const response = await fetch(DEMO_URL, { cache: "no-store" });
+  const response = await fetch(DEMO_URL);
   if (!response.ok) {
     throw new Error(`could not load ${DEMO_URL} (HTTP ${response.status}).`);
   }
@@ -231,7 +233,24 @@ async function loadListings() {
 /* Engine (fast mode -> lazy vision ONNX)                                      */
 /* -------------------------------------------------------------------------- */
 
+// Never request the runtime or either ONNX file on the supporter route.
+// A fast tab switch and a sample click must share the same in-flight load.
+function ensureEngine() {
+  engineReady ??= initEngine();
+  return engineReady;
+}
+
 async function initEngine() {
+  await dataReady;
+  if (!globalThis.ort && navigator.onLine !== false) {
+    await new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.src = ORT_CDN_ROOT + "ort.wasm.min.js";
+      script.crossOrigin = "anonymous";
+      script.onload = script.onerror = resolve;
+      document.head.append(script);
+    });
+  }
   const ort = globalThis.ort;
   if (!ort || typeof ort.InferenceSession?.create !== "function") {
     state.engine = {
@@ -270,6 +289,7 @@ async function initEngine() {
 }
 
 async function ensureVisionSession() {
+  await ensureEngine();
   if (state.engine.pawState === "ready" && state.engine.paw) {
     return state.engine.paw;
   }
@@ -344,13 +364,13 @@ function setEngineBadge(forcedState, detail) {
     label = "Models unavailable";
     status = "unavailable";
   } else if (state.engine.paw && visionAvailable()) {
-    label = "WASM ONNX Active (3.90 MB)";
+    label = "WASM ONNX Active (3.9 MB)";
     status = "onnx";
-  } else if (!state.engine.ortReady || state.engine.mode === "fallback") {
+  } else if (state.engine.mode === "fallback" || state.engine.pawState === "unavailable") {
     label = "Offline Fallback";
     status = "fallback";
   } else {
-    label = "Fast Mode · Precomputed int8";
+    label = "Fast Mode · int8 photos";
     status = "precomputed";
   }
   badge.textContent = label;
@@ -361,9 +381,9 @@ function setEngineBadge(forcedState, detail) {
       forcedState === "unavailable"
         ? "models unavailable"
         : state.engine.paw && visionAvailable()
-          ? "WASM ONNX active · 3.90 MB int8"
-          : state.engine.mode === "onnx"
-            ? "Fast Mode · Precomputed int8"
+          ? "WASM ONNX active · 3.9 MB int8"
+          : state.engine.mode === "preview"
+            ? "Precomputed int8 photo scores · local tabular coefficients"
             : "Offline Fallback · calibrated JS coefficients";
   }
   const badgeExtra = document.getElementById("vision-ready-note");
@@ -440,32 +460,6 @@ function dot(coef, tensor) {
 
 function clip(value, low, high) {
   return Math.min(high, Math.max(low, Number.isFinite(value) ? value : low));
-}
-
-/* -------------------------------------------------------------------------- */
-/* Calibrated risk helpers                                                     */
-/* -------------------------------------------------------------------------- */
-
-function logit(probability) {
-  const p = Math.min(0.999, Math.max(0.001, probability));
-  return Math.log(p / (1 - p));
-}
-
-function sigmoid(value) {
-  return 1 / (1 + Math.exp(-value));
-}
-
-function deriveRisk100(risk30) {
-  const registry = state.meta?.target_registry ?? {};
-  const prev100 = Number(registry.long_wait_100?.prevalence ?? 0.279931);
-  const prev30 = Number(registry.long_wait_30?.prevalence ?? 0.497299);
-  const shift = logit(prev100) - logit(prev30);
-  return clip(sigmoid(logit(risk30) + shift), 0.001, risk30);
-}
-
-function fuseForListing(risk30, visualRisk, hasPhoto) {
-  const risk100 = deriveRisk100(risk30);
-  return fuseCalibratedRisks(risk100, risk30, visualRisk, hasPhoto, state.meta.calibrated_fusion);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -744,30 +738,25 @@ function bindKeepsake() {
       );
     });
   }
-  const copy = document.getElementById("keepsake-copy");
-  if (copy) {
-    copy.addEventListener("click", () => {
-      const pet = state.keepsake.shelterPet;
-      const owner = document.getElementById("keepsake-name")?.value || "my pet";
-      const memory = document.getElementById("keepsake-memory")?.value || "";
-      if (!pet) {
-        setStatus("keepsake-status", "Shelter pairing is still loading.", "error");
-        return;
-      }
-      const caption = `Celebrating ${owner}${memory ? ` — "${memory}"` : ""}. I'm lending my spotlight to ${
-        pet.name
-      } (${pet.id}) at ${pet.rescue}. Demo campaign · No payment collected. ${
-        pet.carePurpose ? `Care goal: ${formatMoney(pet.careGoalRm)} for ${pet.carePurpose}.` : ""
-      }`;
-      copyText(caption, "keepsake-status", "Caption copied.");
-    });
-  }
-  const formMapping = { "keepsake-name": "name", "keepsake-memory": "memory" };
-  for (const id of Object.keys(formMapping)) {
-    const node = document.getElementById(id);
-    if (node) {
-      node.addEventListener("blur", () => renderKeepsake());
-    }
+  document.getElementById("keepsake-copy").addEventListener("click", () => {
+    copyKeepsakeCaption(keepsakeCaption());
+  });
+}
+
+function keepsakeCaption() {
+  const { ownerName, ownerMemory, shelterPet: pet } = currentKeepsakeOptions();
+  return `Celebrating ${ownerName}.${ownerMemory ? ` “${ownerMemory}”` : ""} I'm lending my spotlight to ${pet.name} (${pet.id}) at ${pet.rescue}. Demo campaign · No payment collected.`;
+}
+
+async function copyKeepsakeCaption(caption, prefix = "") {
+  const manual = document.getElementById("keepsake-caption");
+  const copied = await copyText(caption, "keepsake-status", prefix + "Caption copied for WhatsApp or Instagram.");
+  manual.hidden = copied;
+  if (!copied) {
+    manual.value = caption;
+    manual.focus();
+    manual.select();
+    setStatus("keepsake-status", prefix + "Copy the selected caption to share it.", "");
   }
 }
 
@@ -783,23 +772,11 @@ async function handleKeepsakePhoto(file) {
 
 async function loadSampleKeepsakePhoto() {
   const image = await loadImageUrl(SAMPLE_PET_URL);
-  state.keepsake.ownerImg = image;
+  document.getElementById("keepsake-photo").value = "";
   state.keepsake.ownerPhoto = image;
   renderKeepsake();
   setStatus("keepsake-status", "Sample pet photo loaded.", "ok");
-}
-
-async function previewSampleKeepsake() {
-  try {
-    if (!state.keepsake.ownerPhoto) {
-      const image = await loadImageUrl(SAMPLE_PET_URL);
-      state.keepsake.ownerImg = image;
-      state.keepsake.ownerPhoto = image;
-    }
-    renderKeepsake();
-  } catch (error) {
-    setStatus("keepsake-status", `Sample preview unavailable: ${error.message}`, "error");
-  }
+  document.querySelector(".studio-grid").scrollIntoView({ block: "start" });
 }
 
 async function pairKeepsakeShelter() {
@@ -851,6 +828,11 @@ function renderKeepsake() {
   try {
     const result = renderKeepsakeCard(canvas, currentKeepsakeOptions());
     state.keepsake.result = result;
+    const ready = Boolean(state.keepsake.shelterPet && state.keepsake.ownerPhoto);
+    document.getElementById("keepsake-caption").hidden = true;
+    document.getElementById("keepsake-copy").disabled = !state.keepsake.shelterPet;
+    document.getElementById("keepsake-share").disabled = !ready;
+    document.getElementById("keepsake-download").disabled = !ready;
     return result;
   } catch (error) {
     setStatus("keepsake-status", `Preview failed: ${error.message}`, "error");
@@ -860,36 +842,15 @@ function renderKeepsake() {
 
 async function shareKeepsake() {
   const canvas = document.getElementById("keepsake-canvas");
-  if (!canvas) {
-    return;
-  }
-  const options = currentKeepsakeOptions();
-  const pet = state.keepsake.shelterPet;
-  const caption = `Celebrating ${options.ownerName}. Lending my spotlight to ${
-    pet ? `${pet.name} (${pet.id}) at ${pet.rescue}. Demo campaign · No payment collected.` : "a shelter pet."
-  }`;
+  const caption = keepsakeCaption();
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (blob && typeof File === "function" && navigator.canShare) {
-    const file = new File([blob], "shelterboost-keepsake.png", { type: "image/png" });
-    if (navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: "ShelterBoost keepsake", text: caption });
-        setStatus("keepsake-status", "Shared via native share sheet.", "ok");
-        return;
-      } catch (error) {
-        if (error && error.name === "AbortError") {
-          setStatus("keepsake-status", "Share cancelled.", "");
-          return;
-        }
-      }
-    }
-  }
-  if (blob) {
-    downloadBlob("shelterboost-keepsake.png", blob);
-    await copyText(caption, "keepsake-status", "Native file share unavailable: downloaded PNG and copied caption.");
-    return;
-  }
-  await copyText(caption, "keepsake-status", "Native share unavailable: caption copied.");
+  const status = await shareOrSaveKeepsake(blob, caption, {
+    navigator,
+    download: downloadBlob,
+    copy: (text) => copyKeepsakeCaption(text, "PNG downloaded. "),
+  });
+  if (status === "shared") setStatus("keepsake-status", "Shared via your device.", "ok");
+  if (status === "cancelled") setStatus("keepsake-status", "Share cancelled.", "");
 }
 
 /* -------------------------------------------------------------------------- */
@@ -904,6 +865,22 @@ function bindViewToggle() {
   }
   cards.addEventListener("click", () => setQueueView("cards"));
   table.addEventListener("click", () => setQueueView("table"));
+  document.getElementById("queue-controls").addEventListener("submit", (event) => event.preventDefault());
+  document.getElementById("queue-sort").addEventListener("change", () => {
+    renderQueue();
+    renderGallery();
+  });
+  const pool = document.getElementById("pool-amount");
+  pool.addEventListener("input", () => {
+    if (!pool.value || !pool.validity.valid) {
+      pool.setAttribute("aria-invalid", "true");
+      setStatus("pledge-status", "Choose a pool between 50 and 50,000 USD in steps of 50.", "error");
+      return;
+    }
+    pool.removeAttribute("aria-invalid");
+    setStatus("pledge-status", "", "");
+    renderQueue();
+  });
 }
 
 function setQueueView(view) {
@@ -1008,7 +985,6 @@ function openSupportDialog(scoredRow) {
 
 function renderSupportDialog(pet) {
   const row = state.scored.find((entry) => entry.listing.id === pet.id);
-  const wait = row ? row.wait100d : deriveRisk100(0.4);
   const setText = (id, text) => {
     const node = document.getElementById(id);
     if (node) {
@@ -1021,15 +997,22 @@ function renderSupportDialog(pet) {
     "support-pet-meta",
     `${pet.rescue} · ${pet.city} · in care ${pet.intakeDays} days · last confirmed ${pet.lastConfirmedDate}`,
   );
-  setText("support-pet-outlook", formatRiskPlainLanguage(wait));
+  setText("support-pet-outlook", row ? formatRiskPlainLanguage(row.wait100d) : "Outlook unavailable");
   setText(
     "support-pet-goal",
     `Concrete care goal: ${formatMoney(pet.careGoalRm)} for ${pet.carePurpose}.`,
   );
   setText("support-ref-code", `${pet.id}-SPOT`);
+  // Only the bundled fictional listings have a QR. Never encode shared card data.
+  const qr = document.getElementById("support-ref-qr");
+  if (qr) {
+    qr.hidden = !pet.demoOnly || !/^SB-00(?:0[1-9]|1[0-2])$/.test(pet.id);
+    if (qr.hidden) qr.removeAttribute("src");
+    else qr.src = `assets/references/${pet.id}.svg`;
+  }
   setText(
     "support-handoff",
-    `${pet.rescue} confirms each receipt against its own bank statement using reference code ${pet.id}-SPOT. Donations continue on the shelter's official page — never on a link from this demo.`,
+    `In a pilot, the shelter would match ${pet.id}-SPOT to an entry on its own bank statement.`,
   );
   const confirm = document.getElementById("support-confirm");
   if (confirm) {
@@ -1040,11 +1023,24 @@ function renderSupportDialog(pet) {
   setStatus("support-status", "", undefined);
 }
 
+// Native lazy loading may still fetch two rows of portraits on desktop
+// before a supporter has scrolled past the card editor.
+const galleryObserver = typeof IntersectionObserver === "function"
+  ? new IntersectionObserver((entries, observer) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        target.src = target.dataset.photo;
+        observer.unobserve(target);
+      }
+    }, { rootMargin: "240px 0px" })
+  : null;
+
 function renderGallery() {
   const gallery = document.getElementById("spotlight-gallery");
   if (!gallery) {
     return;
   }
+  galleryObserver?.disconnect();
   gallery.replaceChildren();
   const rows = sortedScored();
   for (const row of rows) {
@@ -1055,7 +1051,12 @@ function renderGallery() {
     const media = document.createElement("div");
     media.className = "spotlight-media";
     const img = document.createElement("img");
-    img.src = listing.photoFile;
+    if (galleryObserver) {
+      img.dataset.photo = listing.photoFile;
+      galleryObserver.observe(img);
+    } else {
+      img.src = listing.photoFile;
+    }
     img.alt = `Portrait of ${listing.name}, a fictional demo ${listing.speciesLabel?.toLowerCase() ?? "pet"}`;
     img.loading = "lazy";
     img.width = 480;
@@ -1114,7 +1115,7 @@ async function scoreListings() {
     );
     const precomputed = listing.precomputedVision ?? {};
     const visualRisk = Number.isFinite(precomputed.visualWaitRisk) ? precomputed.visualWaitRisk : null;
-    const fused = fuseForListing(summary.risk, visualRisk, visualRisk !== null);
+    const fused = fuseListingRisks(summary.risk, visualRisk, visualRisk !== null, state.meta);
     scored.push({
       listing,
       summary,
@@ -1122,7 +1123,7 @@ async function scoreListings() {
       visualWaitRisk: visualRisk,
       wait100d: fused.wait100d,
       wait30d: fused.wait30d,
-      provenance: visualRisk !== null ? "Precomputed int8" : "Tabular-Only int8",
+      provenance: visualRisk !== null ? "Precomputed int8 photo" : "Tabular coefficients",
     });
   }
   state.scored = scored;
@@ -1217,12 +1218,7 @@ function renderQueue() {
   renderAllocationSummary(allocation);
   const status = document.getElementById("queue-status");
   if (status) {
-    const photoChannel = visionAvailable()
-      ? "live WASM Vision ONNX is available in Shelter Studio; demo cards use Precomputed int8"
-      : "demo cards use Precomputed int8 photo scores";
-    status.textContent = `${rows.length} fictional listings scored by ${
-      state.engine.mode === "onnx" ? "int8 adoption ONNX" : "offline calibrated adoption coefficients"
-    } · ${photoChannel}.`;
+    status.textContent = `${rows.length} fictional listings scored with local adoption coefficients and precomputed int8 photo scores.`;
     status.dataset.tone = "ok";
   }
 }
@@ -1284,6 +1280,8 @@ async function maybeLoadHashCard() {
     }
     return;
   }
+  const queue = document.getElementById("tab-queue");
+  if (queue.getAttribute("aria-selected") !== "true") queue.click();
   const card = decodeCardHash(hash);
   if (!card) {
     if (banner) {
@@ -1298,6 +1296,7 @@ async function maybeLoadHashCard() {
   }
   if (banner) {
     banner.hidden = false;
+    banner.scrollIntoView({ block: "nearest" });
     setTextById("card-banner-title", `Shared spotlight preview · ${card.name ?? "Shelter pet"}`);
     const bits = [];
     if (card.species) bits.push(card.species);
@@ -1488,6 +1487,14 @@ function bindStudio() {
     });
   }
 
+  document.getElementById("clear-photos").addEventListener("click", () => {
+    state.studio.candidates = [];
+    photoInput.value = "";
+    renderCandidates();
+    evaluateCandidates();
+    setStatus("vision-latency", "", "");
+    setStatus("diagnostic-status", "", "");
+  });
   document.getElementById("load-sample-dim")?.addEventListener("click", () => {
     loadSampleDimPhoto().catch((error) =>
       setStatus("diagnostic-status", `Could not load sample photo: ${error.message}`, "error"),
@@ -1679,10 +1686,12 @@ async function loadSampleDimPhoto() {
   const candidate = await analyzeCanvas(canvas, "Sample dim intake photo");
   pushCandidate(candidate);
   renderCandidates();
+  document.getElementById("vision-latency").scrollIntoView({ block: "start" });
   setStatus("diagnostic-status", "Sample dim intake photo scored on-device.", "ok");
 }
 
 function pushCandidate(candidate) {
+  if (state.studio.candidates.length >= COVER_MAX) return;
   state.studio.candidates.push(candidate);
   state.imageHashes.unshift({
     pHash: candidate.pHash,
@@ -1744,6 +1753,13 @@ function renderCandidates() {
 
 function evaluateCandidates() {
   const resultNode = document.getElementById("cover-result");
+  const empty = state.studio.candidates.length === 0;
+  document.getElementById("enhance-actions").hidden = empty;
+  document.getElementById("clear-photos").hidden = empty;
+  document.getElementById("download-enhanced").disabled = true;
+  document.getElementById("enhance-result").hidden = true;
+  state.studio.enhancedDataUrl = null;
+  setStatus("enhance-status", "", "");
   if (state.studio.candidates.length === 0) {
     if (resultNode) {
       resultNode.textContent = "";
@@ -1756,14 +1772,11 @@ function evaluateCandidates() {
       pawpularity: candidate.pawpularity,
       label: `Photo ${index + 1} (${candidate.label})`,
     })),
-    NOISE_FLOOR_PAW,
+    COVER_TIE_THRESHOLD,
   );
   state.studio.winnerIndex = evaluation.winnerIndex;
-  const winner = state.studio.candidates[evaluation.winnerIndex];
   if (resultNode) {
-    resultNode.textContent = `${evaluation.summary}${
-      evaluation.tooCloseToCall ? " · Too close to call (within 1.5-pt noise floor)" : ""
-    }${winner?.usedVisionOnnx ? ` · live inference ${winner.latencyMs.toFixed(1)} ms` : ""}`;
+    resultNode.textContent = evaluation.summary;
     resultNode.dataset.tone = evaluation.tooCloseToCall ? "" : "ok";
   }
   const latencyNode = document.getElementById("vision-latency");
@@ -1846,31 +1859,28 @@ async function runAutoEnhance() {
     return;
   }
   const enhance = applyConservativeAutoEnhance(source.canvas);
-  state.studio.enhancedCanvas = enhance.canvas;
-  state.studio.enhancedDataUrl = enhance.canvas.toDataURL("image/png");
 
   const before = source.pawpularity;
   const enhancedTensor = visionTensorFromCanvas(enhance.canvas);
   let afterOut = enhancedTensor ? await runVisionModel(enhancedTensor) : null;
-  let afterUsedVision = Boolean(afterOut?.usedVisionOnnx);
+  const afterUsedVision = Boolean(afterOut?.usedVisionOnnx);
   if (!afterOut) {
     const ctx = enhance.canvas.getContext("2d", { willReadFrequently: true });
     const data = ctx.getImageData(0, 0, enhance.canvas.width, enhance.canvas.height);
     const metrics = extractImageMetricsFromRgba(data.data, enhance.canvas.width, enhance.canvas.height);
     afterOut = pawFallbackFromMetrics(metrics);
   }
+  if (source !== selectedCandidate()) return;
+  state.studio.enhancedDataUrl = enhance.canvas.toDataURL("image/png");
   const after = afterOut.pawpularity;
   const delta = after - before;
   let shiftLabel = "Neutral shift";
-  let shiftTone = "";
-  if (Math.abs(delta) < NOISE_FLOOR_PAW) {
-    shiftLabel = `Neutral shift (within the 1.5-pt noise floor)`;
+  if (Math.abs(delta) < COVER_TIE_THRESHOLD) {
+    shiftLabel = `Neutral shift (below the ${COVER_TIE_THRESHOLD}-point tie threshold)`;
   } else if (delta > 0) {
     shiftLabel = "Positive shift";
-    shiftTone = "ok";
   } else {
     shiftLabel = "Negative shift";
-    shiftTone = "error";
   }
 
   const target = document.getElementById("enhance-result");
@@ -1878,34 +1888,43 @@ async function runAutoEnhance() {
     target.hidden = false;
     target.replaceChildren();
     const heading = document.createElement("h3");
-    heading.textContent = "Honest Before vs After ONNX re-score";
-    const beforeLine = document.createElement("p");
-    beforeLine.textContent = `Before: ${before.toFixed(1)} / 100 (${source.usedVisionOnnx ? "Live WASM Vision ONNX" : COMPOSITION_HEURISTIC_LABEL})`;
-    const afterLine = document.createElement("p");
-    afterLine.textContent = `After: ${after.toFixed(1)} / 100 (${afterUsedVision ? "Live WASM Vision ONNX on enhanced pixels" : COMPOSITION_HEURISTIC_LABEL})`;
+    heading.textContent = source.usedVisionOnnx && afterUsedVision
+      ? "Before and after · live WASM Vision ONNX"
+      : "Before and after · composition estimate";
+    const comparison = document.createElement("div");
+    comparison.className = "photo-comparison";
+    for (const [label, canvas, score] of [
+      ["Before", source.canvas, before],
+      ["After", enhance.canvas, after],
+    ]) {
+      const figure = document.createElement("figure");
+      const caption = document.createElement("figcaption");
+      caption.textContent = `${label}: ${score.toFixed(1)} / 100`;
+      canvas.setAttribute("role", "img");
+      canvas.setAttribute("aria-label", label === "Before" ? "Original photo" : "Enhanced 4:5 crop");
+      figure.append(canvas, caption);
+      comparison.append(figure);
+    }
     const deltaLine = document.createElement("p");
     deltaLine.className = "metric";
     deltaLine.textContent = `${delta >= 0 ? "+" : ""}${delta.toFixed(1)} pts · ${shiftLabel}`;
     const note = document.createElement("p");
     note.className = "help";
     note.textContent =
-      "Model score shift — real adoption lift requires field testing. Enhancement is a conservative 1–99% contrast stretch with mild exposure lift and a centred 4:5 crop; markings are never repainted.";
+      "This compares photo scores. Adoption impact requires a field test. Only contrast, exposure and the 4:5 crop change. Markings are preserved.";
     const metaLine = document.createElement("p");
     metaLine.className = "help";
     metaLine.textContent = `Contrast window ${enhance.contrastStretch.low}–${enhance.contrastStretch.high} · exposure ${enhance.exposureFactor.toFixed(
       2,
     )}x · mean luma ${enhance.meanLumaBefore.toFixed(3)} → ${enhance.meanLumaAfter.toFixed(3)}.`;
-    target.append(heading, beforeLine, afterLine, deltaLine, metaLine, note);
+    target.append(heading, comparison, deltaLine, metaLine, note);
+    target.scrollIntoView({ block: "nearest" });
   }
   const download = document.getElementById("download-enhanced");
   if (download) {
     download.disabled = false;
   }
-  setStatus(
-    "enhance-status",
-    `Enhanced 4:5 copy ready · ${shiftLabel}. Download enabled.`,
-    shiftTone,
-  );
+  setStatus("enhance-status", "Enhanced 4:5 copy ready to download.", "ok");
 }
 
 function selectedCandidate() {
@@ -1918,6 +1937,7 @@ function selectedCandidate() {
 }
 
 async function runDiagnostic() {
+  await ensureEngine();
   if (!state.meta) {
     setStatus("diagnostic-status", "Models are not loaded yet.", "error");
     return;
@@ -1959,7 +1979,7 @@ async function runDiagnostic() {
   );
   const hasPhoto = Boolean(candidate);
   const visualWaitRisk = candidate?.usedVisionOnnx ? candidate.visualWaitRisk : null;
-  const fused = fuseForListing(summary.risk, visualWaitRisk, hasPhoto);
+  const fused = fuseListingRisks(summary.risk, visualWaitRisk, hasPhoto, state.meta);
   const pawpularity = candidate ? candidate.pawpularity : null;
   const tips = computeCounterfactualTips(candidate?.metrics ?? {}, pawpularity ?? 50);
   const text = describeText(listing.Description, state.meta.leak_blocklist ?? LEAK_BLOCKLIST);
@@ -1989,7 +2009,9 @@ async function runDiagnostic() {
             1,
           )} ms.`
         : `Diagnostic complete. Photo score uses ${COMPOSITION_HEURISTIC_LABEL}; upload a photo to run the 3.89 MB int8 vision CNN.`
-      : "Diagnostic complete (tabular-only int8). Add a cover photo to run live vision fusion.",
+      : state.engine.adoption
+        ? "Diagnostic complete (tabular-only int8). Add a cover photo to run live vision fusion."
+        : "Diagnostic complete using local tabular coefficients.",
     "ok",
   );
 }
@@ -2025,8 +2047,8 @@ function renderDiagnostic({ listing, summary, fused, pawpularity, visualWaitRisk
 
   grid.append(
     resultCard("Calibrated fusion outlook", `${(fused.wait100d * 100).toFixed(1)}% >100d`, [
-      `P(wait > 30d): ${(fused.wait30d * 100).toFixed(1)}% (secondary target, 49.7% base)`,
-      `P(wait > 100d): ${(fused.wait100d * 100).toFixed(1)}% (primary target, 28.0% base)`,
+      `30-day approximation: ${(fused.wait30d * 100).toFixed(1)}% (prevalence adjustment, 49.7% base)`,
+      `100-day estimate: ${(fused.wait100d * 100).toFixed(1)}% (primary target, 28.0% base)`,
       `Fusion mode: ${fused.mode} · vision used: ${fused.usedVision ? "yes" : "no"}`,
       formatRiskPlainLanguage(fused.wait100d),
     ]),
@@ -2216,7 +2238,7 @@ function bindBatch() {
       state: stateName(row.row.State),
       description: row.row.Description,
       wait100d: row.wait100d,
-      wait30d: row.wait30d,
+      wait30dApprox: row.wait30d,
       plainOutlook: formatRiskPlainLanguage(row.wait100d),
     }));
     const csv = exportSafeCsv(rows, [
@@ -2227,7 +2249,7 @@ function bindBatch() {
       "state",
       "description",
       "wait100d",
-      "wait30d",
+      "wait30dApprox",
       "plainOutlook",
     ]);
     downloadBlob("shelterboost-triage-safe.csv", new Blob([csv], { type: "text/csv" }));
@@ -2244,7 +2266,7 @@ function bindBatch() {
         id: row.row.id,
         name: row.row.name,
         wait100d: row.wait100d,
-        wait30d: row.wait30d,
+        wait30dApprox: row.wait30d,
         outlook: formatRiskPlainLanguage(row.wait100d),
         selected: row.selected,
         priority: row.priority,
@@ -2294,24 +2316,19 @@ async function loadBatchCsv(csvText) {
     renderSpotlightBoard();
     return;
   }
-  setStatus("csv-status", `Scoring ${parsed.rows.length} rows locally with int8 tabular ONNX…`, "");
+  setStatus("csv-status", `Scoring ${parsed.rows.length} rows locally…`, "");
+  await ensureEngine();
   const scored = [];
   const started = performance.now();
   for (const row of parsed.rows) {
-    const listing = {
-      ...row,
-      Description: row.Description,
-      photo_metrics: row.photo_metrics,
-      paw_flags: row.paw_flags,
-    };
-    const features = extractFeaturesFromListing(listing, state.meta);
+    const features = extractFeaturesFromCsvRow(row, state.meta);
     const raw = await predictAdoptionRaw(features);
     const summary = summariseAdoptionPrediction(
       raw,
       state.meta.adoption_student?.risk_logistic,
       state.meta.thresholds,
     );
-    const fused = fuseForListing(summary.risk, null, false);
+    const fused = fuseListingRisks(summary.risk, null, false, state.meta);
     scored.push({
       row,
       summary,
@@ -2328,7 +2345,7 @@ async function loadBatchCsv(csvText) {
     "csv-status",
     `Scored ${scored.length} pets in ${elapsed.toFixed(0)} ms · ${
       state.engine.mode === "onnx" ? "int8 tabular ONNX (WASM)" : "offline calibrated coefficients"
-    } · ${parsed.warnings.length} row warnings.`,
+    } · ${parsed.warnings.length} row warnings. Missing category codes and photo features use training medians.`,
     parsed.warnings.length > 0 ? "" : "ok",
   );
   renderSpotlightBoard();
@@ -2543,7 +2560,7 @@ async function publishBatchPet(entry) {
   const hash = encodeCardHash({
     name: pet.name,
     species: row.Type === 2 ? "Cat" : "Dog",
-    breed: row.Breed1 ? String(row.Breed1) : "",
+    breed: BREED_CATALOG.find((breed) => breed.id === row.Breed1)?.name ?? "",
     ageMonths: row.Age,
     state: stateName(row.State),
     careGoalRm: pet.careGoalRm,
@@ -2968,21 +2985,21 @@ function renderBenchmarkTable() {
     }
     const label = document.createElement("th");
     label.scope = "row";
-    label.textContent = `${key.replace(/_/g, " ")} · ${entry.label}${entry.deployed_in_browser ? " · shipped" : ""}`;
+    label.textContent = `${key.split("_")[0]} · ${entry.label}`;
     tr.append(label);
     tr.append(
       cell("numeric", fixed(s100.roc_auc), "Speed==4 AUC"),
       cell("numeric", fixed(s100.pr_auc), "Speed==4 PR-AUC"),
       cell("numeric", fixed(s100.brier), "Speed==4 Brier"),
-      cell("numeric", fixed(s100.pooled_top20_precision), "Speed==4 Top-20% peak"),
+      cell("numeric", fixed(s100.pooled_top20_precision), "Speed==4 pooled Top-20%"),
       cell(
         "numeric",
         ws100
-          ? `${(Number(ws100.model_rate ?? ws100.oldest_animal_age_rate ?? ws100.random_rate) * 100).toFixed(1)}%`
+          ? `${(Number(ws100.model_rate ?? ws100.oldest_animal_age_rate ?? ws100.random_rate) * 100).toFixed(2)}%`
           : key === "B0_random_prevalence"
-            ? `${(Number(ladder.B1_oldest_animal_age?.speed4_100d?.within_shelter?.top_20pct?.random_rate ?? 0.195351) * 100).toFixed(1)}% (random)`
+            ? `${(Number(ladder.B1_oldest_animal_age?.speed4_100d?.within_shelter?.top_20pct?.random_rate ?? 0.195351) * 100).toFixed(2)}% (random)`
             : "—",
-        "Speed==4 WS Top-20% capture",
+        "Speed==4 WS Top-20% precision",
       ),
       cell("numeric", fixed(s30.roc_auc), "Speed>=3 AUC"),
       cell("numeric", fixed(s30.pr_auc), "Speed>=3 PR-AUC"),
@@ -2990,11 +3007,11 @@ function renderBenchmarkTable() {
       cell(
         "numeric",
         ws30
-          ? `${(Number(ws30.model_rate ?? ws30.oldest_animal_age_rate ?? ws30.random_rate) * 100).toFixed(1)}%`
+          ? `${(Number(ws30.model_rate ?? ws30.oldest_animal_age_rate ?? ws30.random_rate) * 100).toFixed(2)}%`
           : key === "B0_random_prevalence"
-            ? `${(Number(ladder.B1_oldest_animal_age?.speed3_30d?.within_shelter?.top_20pct?.random_rate ?? 0.459779) * 100).toFixed(1)}% (random)`
+            ? `${(Number(ladder.B1_oldest_animal_age?.speed3_30d?.within_shelter?.top_20pct?.random_rate ?? 0.459779) * 100).toFixed(2)}% (random)`
             : "—",
-        "Speed>=3 WS Top-20% capture",
+        "Speed>=3 WS Top-20% precision",
       ),
     );
     body.append(tr);
@@ -3012,9 +3029,9 @@ function renderCaptureChart() {
   const b6 = ladder.B6_offline_multimodal_teacher?.speed4_100d?.within_shelter?.top_20pct ?? {};
   const bars = [
     { label: "Random", value: Number(b1.random_rate ?? 0.195351) * 100 },
-    { label: "Oldest-Animal Age", value: Number(b1.oldest_animal_age_rate ?? 0.271511) * 100 },
-    { label: "Shipped 3.9 MB Fusion int8", value: Number(b5.model_rate ?? 0.33652) * 100 },
-    { label: "Offline Teacher", value: Number(b6.model_rate ?? 0.3703) * 100 },
+    { label: "Oldest first", value: Number(b1.oldest_animal_age_rate ?? 0.271511) * 100 },
+    { label: "Browser fusion", value: Number(b5.model_rate ?? 0.33652) * 100 },
+    { label: "Offline teacher", value: Number(b6.model_rate ?? 0.3703) * 100 },
   ];
   const maxValue = Math.max(...bars.map((bar) => bar.value), 1);
   const axisMax = Math.ceil(maxValue / 5) * 5 + 5;
@@ -3022,8 +3039,8 @@ function renderCaptureChart() {
   target.replaceChildren();
   const width = 680;
   const height = 300;
-  const left = 170;
-  const right = 40;
+  const left = 135;
+  const right = 55;
   const top = 20;
   const bottom = 46;
   const plotWidth = width - left - right;
@@ -3033,8 +3050,8 @@ function renderCaptureChart() {
   svg.setAttribute("role", "img");
   svg.setAttribute(
     "aria-label",
-    `Bar chart of 507-shelter within-shelter Top-20% long-stay capture: ${bars
-      .map((bar) => `${bar.label} ${bar.value.toFixed(1)} percent`)
+    `Top-20% long-stay precision across 507 shelter groups: ${bars
+      .map((bar) => `${bar.label} ${bar.value.toFixed(2)} percent`)
       .join(", ")}`,
   );
   svg.setAttribute("class", "capture-svg");
@@ -3097,18 +3114,16 @@ function renderCaptureChart() {
     value.setAttribute("x", String(left + barWidth + 8));
     value.setAttribute("y", String(y + barHeight / 2 + 4));
     value.setAttribute("class", "chart-value");
-    value.textContent = `${bar.value.toFixed(1)}%`;
+    value.textContent = `${bar.value.toFixed(2)}%`;
     svg.append(value);
   });
 
   target.append(svg);
   const caption = document.getElementById("capture-caption");
   if (caption) {
-    caption.textContent = `507-shelter within-shelter Top-20% long-stay capture (cohort base ${(
-      Number(b1.random_rate ?? 0.195351) * 100
-    ).toFixed(1)}% random): Random ${bars[0].value.toFixed(1)}% vs Oldest-Animal Age ${bars[1].value.toFixed(
-      1,
-    )}% vs Shipped Fusion int8 ${bars[2].value.toFixed(1)}% vs Offline Teacher ${bars[3].value.toFixed(1)}%.`;
+    caption.textContent =
+      "Among the top 20% of listings per rescuer, what share had no adoption recorded by day 100? " +
+      bars.map((bar) => `${bar.label} ${bar.value.toFixed(2)}%`).join(" · ");
   }
 }
 
@@ -3245,7 +3260,9 @@ function readBudgetInputs() {
     processingFeePct: formNumber("budget-fee", 2.5),
     staffMinutesPerWeek: formNumber("budget-minutes", 30),
     hourlyRateRm: formNumber("budget-hourly", 22),
-    modelTransferMb: 3.9,
+    coreTransferMb: 0.672,
+    modelTransferMb: state.meta?.onnx_manifest?.total_onnx_bytes / 1e6 || 3.9,
+    studioShare: 0.25,
     cachedReturnShare: formNumber("budget-cached", 60) / 100,
   };
 }
@@ -3262,23 +3279,23 @@ function renderBudget() {
     summaryItem("Optional staff labor", formatMoney(econ.costs.staffLaborRm)),
     summaryItem("Net shelter proceeds", formatMoney(econ.netShelterProceedsRm)),
     summaryItem("Monthly hosting", formatUsd(econ.hosting.monthlyHostingUsd)),
-    summaryItem("Hosted-API savings", formatUsd(econ.hostedApiComparison.savingsUsd)),
+    summaryItem("On-device inference", formatUsd(econ.hostedApiComparison.localMonthlyUsd)),
   );
   const breakdown = document.getElementById("budget-breakdown");
   if (breakdown) {
     breakdown.replaceChildren(
       summaryItem("Handoffs", String(econ.funnel.handoffs)),
       summaryItem("Completed gifts", String(econ.funnel.completedGifts)),
-      summaryItem("Gross gift RM", formatMoney(econ.revenue.grossGiftRm)),
-      summaryItem("Net after fees RM", formatMoney(econ.revenue.netAfterFeesRm)),
+      summaryItem("Gross gifts", formatMoney(econ.revenue.grossGiftRm)),
+      summaryItem("Net after fees", formatMoney(econ.revenue.netAfterFeesRm)),
       summaryItem("Staff minutes / month", String(econ.costs.staffMinutesMonthly)),
-      summaryItem("Net proceeds RM", formatMoney(econ.netShelterProceedsRm)),
+      summaryItem("Net proceeds", formatMoney(econ.netShelterProceedsRm)),
     );
   }
   const hosting = document.getElementById("budget-hosting");
   if (hosting) {
     hosting.replaceChildren(
-      summaryItem("Cold-load transfer / month", `${econ.hosting.transferGbPerMonth.toFixed(2)} GB`),
+      summaryItem("Origin transfer / month", `${econ.hosting.transferGbPerMonth.toFixed(2)} GB`),
       summaryItem("GitHub Pages allowance", `${econ.hosting.githubPagesGbPerMonth} GB/mo`),
       summaryItem(
         "Within GitHub allowance",
@@ -3286,10 +3303,10 @@ function renderBudget() {
       ),
       summaryItem("Cloudflare Pages unlimited", econ.hosting.cloudflarePagesUnlimited ? "yes" : "no"),
       summaryItem("Monthly hosting USD", formatUsd(econ.hosting.monthlyHostingUsd)),
-      summaryItem("Per new visitor", `${(econ.hosting.transferGbPerNewVisitor * 1024).toFixed(2)} MB`),
+      summaryItem("Mean per uncached visit", `${(econ.hosting.transferGbPerNewVisitor * 1000).toFixed(2)} MB`),
       summaryItem(
-        "Measured transfer",
-        "580–672 KB core supporter route + lazy 3.90 MB Shelter Studio int8 ONNX (~4.57 MB origin cold load; WASM via CDN)",
+        "Transfer assumptions",
+        `${econ.inputs.coreTransferMb * 1000} KB core budget. ${econ.inputs.studioShare * 100}% open Studio and load ${econ.inputs.modelTransferMb.toFixed(1)} MB of ONNX models. CDN runtime excluded.`,
       ),
     );
   }
@@ -3297,8 +3314,8 @@ function renderBudget() {
   if (comparison) {
     comparison.replaceChildren(
       summaryItem("On-device int8 inference", formatUsd(econ.hostedApiComparison.localMonthlyUsd)),
-      summaryItem("Self-hosted GPU", formatUsd(econ.hostedApiComparison.selfHostedMonthlyUsd)),
-      summaryItem("Hosted API equivalent", formatUsd(econ.hostedApiComparison.hostedApiMonthlyUsd)),
+      summaryItem("Example API rate", `$${econ.hostedApiComparison.hostedApiPerRequestUsd} per request`),
+      summaryItem("One request per user", formatUsd(econ.hostedApiComparison.hostedApiMonthlyUsd)),
       summaryItem("Savings / month", formatUsd(econ.hostedApiComparison.savingsUsd)),
     );
   }

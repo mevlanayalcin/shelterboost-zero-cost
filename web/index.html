@@ -16,14 +16,8 @@
     <meta property="og:type" content="website" />
     <meta property="og:image" content="assets/og-cover.svg" />
     <link rel="icon" href="assets/og-cover.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css" />
-    <script
-      defer
-      data-ort-cdn
-      src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.wasm.min.js"
-      crossorigin="anonymous"
-    ></script>
-    <script type="module" src="js/app.js"></script>
+    <link rel="stylesheet" href="styles.css?v=3" />
+    <script type="module" src="js/app.js?v=3"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to main content</a>
@@ -43,7 +37,7 @@
             <button type="button" id="currency-usd" class="currency-button" aria-pressed="false">USD</button>
           </div>
           <ul class="badges" aria-label="Deployment facts">
-            <li class="badge" id="engine-badge" data-state="loading">Fast Mode · Precomputed int8</li>
+            <li class="badge" id="engine-badge" data-state="loading">Fast Mode · int8 photos</li>
           </ul>
         </div>
       </div>
@@ -55,9 +49,8 @@
           <p class="hero-eyebrow">PetFinder.my · AI Fur Good · Zero-Cost web app</p>
           <h1 id="hero-title">Celebrate your pet. Help another get noticed.</h1>
           <p class="lede">
-            Make a keepsake card for the pet who owns your heart, then send some of that spotlight to a
-            shelter pet who has waited too long for a second look. Every model runs in your browser; your
-            photos never leave this device.
+            Turn a favorite photo into a card for two. Your pet shares the frame with a shelter pet
+            still waiting for a home. Photos stay on this device.
           </p>
         </div>
       </section>
@@ -72,7 +65,7 @@
           aria-selected="true"
           tabindex="0"
         >
-          Lend Your Spotlight
+          <span class="tab-extra">Lend Your </span>Spotlight
         </button>
         <button
           type="button"
@@ -83,7 +76,7 @@
           aria-selected="false"
           tabindex="-1"
         >
-          Shelter Studio &amp; Photo Coach
+          Shelter Studio<span class="tab-extra"> &amp; Photo Coach</span>
         </button>
         <button
           type="button"
@@ -94,7 +87,7 @@
           aria-selected="false"
           tabindex="-1"
         >
-          Verification &amp; Bank Reconciliation
+          Verification<span class="tab-extra"> &amp; Bank Reconciliation</span>
         </button>
         <button
           type="button"
@@ -105,7 +98,7 @@
           aria-selected="false"
           tabindex="-1"
         >
-          Science, Costs &amp; Pilot
+          Science<span class="tab-extra">, Costs &amp; Pilot</span>
         </button>
       </div>
 
@@ -126,12 +119,11 @@
           </p>
         </div>
 
-        <h2>Interactive Keepsake Studio</h2>
-        <p class="panel-lede">
-          Drop a photo of your pet, add their name and a short memory, and pair the keepsake with an
-          overlooked shelter pet. Download the 1080×1350 or 1080×1080 PNG, share it natively, or copy a
-          ready caption.
-        </p>
+        <div class="studio-heading">
+          <h2>Keepsake Studio</h2>
+          <button type="button" class="primary" id="keepsake-sample">Try Sample Pet</button>
+        </div>
+        <p class="panel-lede">Add a memory, choose a style and share your card.</p>
 
         <div class="studio-grid">
           <form class="studio-form" id="keepsake-form" novalidate>
@@ -139,7 +131,6 @@
               <label for="keepsake-photo">Your pet's photo (stays on this device)</label>
               <input type="file" id="keepsake-photo" name="keepsake-photo" accept="image/*" aria-describedby="keepsake-photo-help" />
               <p class="help" id="keepsake-photo-help">Any JPEG, PNG or WebP. No upload happens.</p>
-              <button type="button" id="keepsake-sample">Try Sample Pet Photo</button>
             </div>
             <div class="field">
               <label for="keepsake-name">Your pet's name</label>
@@ -166,10 +157,12 @@
               </select>
             </div>
             <div class="button-row">
-              <button type="button" id="keepsake-download" class="primary">Download PNG</button>
-              <button type="button" id="keepsake-share">Native Share</button>
-              <button type="button" id="keepsake-copy">Copy Caption</button>
+              <button type="button" id="keepsake-download" class="primary" disabled>Download PNG</button>
+              <button type="button" id="keepsake-share" disabled>Share PNG</button>
+              <button type="button" id="keepsake-copy" disabled>Copy Caption</button>
             </div>
+            <p class="help">Share opens your device’s share menu. If unavailable, save the PNG and paste the caption into WhatsApp or Instagram.</p>
+            <textarea id="keepsake-caption" aria-label="Caption to copy manually" rows="4" readonly hidden></textarea>
             <p class="help" id="keepsake-pairing">Pairing with an overlooked shelter pet…</p>
             <p class="status" id="keepsake-status" role="status" aria-live="polite"></p>
           </form>
@@ -187,22 +180,21 @@
         </div>
 
         <div class="section-head">
-          <h2>Empathy-First Shelter Spotlight</h2>
+          <h2>Shelter Spotlight</h2>
           <div class="view-toggle" role="group" aria-label="Spotlight view">
             <button type="button" id="view-cards" aria-pressed="true">Spotlight Cards</button>
             <button type="button" id="view-table" aria-pressed="false">Priority Table</button>
           </div>
         </div>
         <p class="panel-lede">
-          All twelve fictional demo pets are ranked by expected wait time and shown in plain, respectful
-          language. Every card says exactly what is true: a demo campaign where no payment is collected.
+          Meet twelve fictional shelter pets, sorted by their estimated risk of a long wait. No payments are collected.
         </p>
 
         <p class="status" id="queue-status" role="status" aria-live="polite"></p>
 
         <div id="spotlight-gallery" class="gallery-grid" aria-label="Shelter spotlight cards"></div>
 
-        <div id="queue-table-shell">
+        <div id="queue-table-shell" hidden>
           <h3>Priority queue table</h3>
           <form class="controls" id="queue-controls" novalidate>
             <div class="field">
@@ -279,20 +271,24 @@
             <p id="support-pet-outlook"></p>
             <p id="support-pet-goal"></p>
 
-            <div class="handoff-box">
-              <p class="handoff-label">Copyable reference code</p>
-              <p id="support-ref-code" class="ref-code">SB-0000-SPOT</p>
-              <button type="button" id="support-copy-ref">Copy reference code</button>
+            <div class="handoff-box reference-preview">
+              <img id="support-ref-qr" width="116" height="116" alt="" hidden />
+              <div>
+                <p class="handoff-label">DuitNow transfer reference</p>
+                <p id="support-ref-code" class="ref-code"></p>
+                <p class="help">This demo QR contains only the reference. It cannot send money.</p>
+                <button type="button" id="support-copy-ref">Copy reference code</button>
+              </div>
             </div>
 
             <div class="handoff-box">
-              <p class="handoff-label">Verified shelter handoff preview</p>
+              <p class="handoff-label">Shelter handoff preview</p>
               <p id="support-handoff"></p>
             </div>
 
             <div class="button-row">
-              <button type="button" id="support-ics">Download .ics Monthly Reminder</button>
-              <button type="button" id="support-continue">Continue on shelter official donation page</button>
+              <button type="button" id="support-ics">Monthly reminder (.ics)</button>
+              <button type="button" id="support-continue">Preview handoff</button>
             </div>
             <p class="status" id="support-status" role="status" aria-live="polite"></p>
             <p id="support-confirm" class="help" hidden></p>
@@ -314,14 +310,44 @@
         tabindex="0"
         hidden
       >
-        <h2>Shelter Studio &amp; Photo Coach</h2>
-        <p class="panel-lede">
-          A 60-second human-readable intake form, a multi-photo cover picker scored by the real
-          MobileNetV3-Small int8 ONNX vision student, conservative auto-enhance with an honest before/after
-          re-score, and a batch CSV campaign publisher.
-        </p>
+        <div class="studio-heading">
+          <h2>Shelter Studio &amp; Photo Coach</h2>
+          <button type="button" id="load-sample-dim" class="primary">Try Dim Intake Photo</button>
+        </div>
+        <p class="panel-lede">Compare cover photos, check an intake or score a shelter CSV. Everything runs in this browser.</p>
 
         <form id="diagnostic-form" class="diagnostic" novalidate>
+          <fieldset class="cover-picker">
+            <legend>Cover picker · up to three photos</legend>
+            <div class="cover-controls">
+              <div class="field">
+                <label for="photo-input">Choose or drop cover photos</label>
+                <div id="photo-dropzone" class="dropzone">
+                  <input type="file" id="photo-input" name="photo" accept="image/*" multiple aria-describedby="photo-help" />
+                </div>
+              </div>
+              <div>
+                <p class="help" id="photo-help">
+                  The 3.89 MB MobileNetV3-Small int8 model loads only in Shelter Studio.
+                  Each photo is scored locally and checked for duplicates.
+                </p>
+                <div class="button-row">
+                  <button type="button" id="run-live-vision">Run Live Vision ONNX</button>
+                  <button type="button" id="clear-photos" hidden>Clear photos</button>
+                </div>
+              </div>
+            </div>
+            <p class="status" id="vision-latency" role="status" aria-live="polite"></p>
+            <div id="cover-candidates" class="candidate-grid"></div>
+            <p class="status" id="cover-result" role="status" aria-live="polite"></p>
+            <div class="button-row" id="enhance-actions" hidden>
+              <button type="button" id="auto-enhance" class="primary">Auto-Enhance &amp; 4:5 Crop</button>
+              <button type="button" id="download-enhanced" disabled>Download Enhanced PNG</button>
+            </div>
+            <p class="status" id="enhance-status" role="status" aria-live="polite"></p>
+            <div id="enhance-result" class="result-card" hidden></div>
+          </fieldset>
+
           <fieldset>
             <legend>Intake in plain language</legend>
             <div class="field-grid">
@@ -451,52 +477,13 @@
             </div>
           </fieldset>
 
-          <fieldset>
-            <legend>Multi-photo cover picker (1–3 photos) &amp; live vision</legend>
-            <p class="help">
-              Add up to three candidate cover photos. The 3.89 MB MobileNetV3-Small int8 vision model is
-              lazy-loaded only when you open this tab, upload a photo, or press the live vision button.
-            </p>
-            <div class="field">
-              <label for="photo-input">Cover photo candidates (stays on this device)</label>
-              <input type="file" id="photo-input" name="photo" accept="image/*" multiple aria-describedby="photo-help" />
-              <p class="help" id="photo-help">
-                Up to three images. An offscreen canvas computes composition metrics, a 64-bit DCT pHash
-                duplicate guard, and a 224×224 RGB tensor scored by the int8 ONNX vision student.
-              </p>
-              <div class="button-row">
-                <button type="button" id="load-sample-dim">Load Sample Dim Intake Photo</button>
-                <button type="button" id="run-live-vision">Run Live Vision ONNX</button>
-              </div>
-              <div class="dropzone" id="photo-dropzone">
-                <p>Drop 1–3 photos here, or use the file picker above.</p>
-              </div>
-            </div>
-            <p class="status" id="vision-latency" role="status" aria-live="polite"></p>
-            <div id="cover-candidates" class="candidate-grid"></div>
-            <p class="status" id="cover-result" role="status" aria-live="polite"></p>
-
-            <div class="button-row">
-              <button type="button" id="auto-enhance">Conservative Auto-Enhance &amp; 4:5 Crop</button>
-              <button type="button" id="download-enhanced" disabled>Download Enhanced PNG</button>
-            </div>
-            <p class="status" id="enhance-status" role="status" aria-live="polite"></p>
-            <div id="enhance-result" class="result-card" hidden></div>
-            <p class="help">
-              Honest note: the score shift below is a model score shift on enhanced pixels — real
-              adoption lift requires field testing. Ties within 1.5 points are reported as Too close to
-              call (within 1.5-pt noise floor).
-            </p>
-          </fieldset>
-
           <button type="submit" class="primary" id="diagnose-button">Run diagnostic</button>
           <p class="status" id="diagnostic-status" role="status" aria-live="polite"></p>
         </form>
 
         <div class="results" id="diagnostic-results" aria-live="polite">
           <p class="empty">
-            Run a diagnostic to see the calibrated fusion result with both &gt;100d and &gt;30d
-            probabilities, the on-device int8 vision CNN photo score, and the duplicate-photo guard.
+            Run a diagnostic for a 100-day estimate, a 30-day approximation, the on-device photo score and a duplicate check.
           </p>
         </div>
 
@@ -719,31 +706,30 @@
       >
         <h2>Science, Costs &amp; Pilot</h2>
         <p class="panel-lede">
-          Every number below is verified release metrics, read at runtime from the single source of
-          truth. The two targets are never mixed: Speed == 4 (&gt;100d) is primary and
-          Speed &gt;= 3 (&gt;30d) is secondary.
+          How well can we identify pets who may wait for a home? We checked historical listings
+          for animals with no adoption recorded by day 100 and ran a separate check for day 30.
         </p>
 
-        <h3>Dual-Target Benchmark Ladder</h3>
+        <h3>Model comparison</h3>
         <div class="table-shell table-shell-full" tabindex="0" role="region" aria-label="Dual-target benchmark ladder, scrollable">
           <table class="responsive-table benchmark-table" id="benchmark-table">
             <caption>
-              Grouped 5-fold CV benchmark ladder rendered from meta.benchmark_ladder. Speed == 4 and
-              Speed &gt;= 3 columns stay strictly separate.
+              Five-fold validation kept each rescuer and near-duplicate photos together.
+              The highlighted models run in the browser.
             </caption>
             <thead id="benchmark-head"></thead>
             <tbody id="benchmark-body"></tbody>
           </table>
         </div>
 
-        <h3>507-Shelter Within-Shelter Top-20% Long-Stay Capture</h3>
+        <h3>Long-stay precision across 507 shelter groups</h3>
         <p class="help" id="capture-caption">
           Fixed-budget spotlight slots within each shelter (shelters with at least five listings). Axis
           starts at zero.
         </p>
         <div id="capture-chart" class="chart-wrap"></div>
 
-        <h3>Leakage Proof</h3>
+        <h3>How grouping affects LightGBM scores</h3>
         <dl class="summary-grid" id="leakage-summary"></dl>
 
         <h3>Subgroup Error Analysis</h3>
@@ -769,8 +755,8 @@
 
         <h3>Budget Deployment Economics Calculator</h3>
         <p class="help">
-          Honest scenario calculator. Zero-Donation is a real possibility; hosting, payment rail fees,
-          and optional staff minutes are all shown explicitly.
+          Try Zero-Donation to see what staff time costs when no gifts arrive. These scenarios are
+          examples. Change the fees and rates to match your shelter.
         </p>
         <div class="scenario-row" role="group" aria-label="Budget scenarios">
           <button type="button" id="scenario-zero" data-scenario="zero">Zero-Donation</button>
@@ -837,9 +823,8 @@
             score causes a specific percentage increase in adoptions or funds raised.
           </li>
           <li>
-            <strong>Model score shift, not measured adoption lift:</strong> conservative auto-enhance is
-            re-scored on enhanced pixels by the int8 vision student. A positive, neutral, or negative
-            shift within the noise floor is reported honestly; real adoption lift requires field testing.
+            <strong>Photo score changes.</strong> The int8 model scores the edited image again. Changes
+            under 1.5 points count as ties. Measuring adoption impact requires a field test.
           </li>
           <li>
             <strong>Demo campaign:</strong> every listing and portrait is fictional. No payment is
@@ -882,7 +867,7 @@
       <div class="wrap">
         <p>
           ShelterBoost Zero-Cost · MIT · client-side int8 ONNX ·
-          <span id="footer-engine">Fast Mode · Precomputed int8</span> · $0.00 server inference · No API keys
+          <span id="footer-engine">Fast Mode · int8 photos</span> · $0.00 server inference · No API keys
         </p>
         <p class="fineprint">
           Fictional demo data only. Demo campaign · No payment collected. No scraped listings, no photos

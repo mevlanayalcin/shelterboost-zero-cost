@@ -1,23 +1,22 @@
 /**
  * ShelterBoost Zero-Cost — lightweight offline cache service worker.
  *
- * Precaches the static shell and the shipped int8 model assets, then serves
- * cache-first for those assets and network-first for navigation requests so
- * the app keeps working offline without ever calling a remote API.
+ * Precaches only the static shell and preview data. ONNX files are stored
+ * on first use in Shelter Studio. Versioned script and style URLs prevent
+ * older cache-first workers from pairing a new page with obsolete code.
  */
 
-const CACHE_NAME = "shelterboost-zero-cost-v2";
+const CACHE_PREFIX = "shelterboost-zero-cost-";
+const CACHE_NAME = CACHE_PREFIX + "v3";
 const SHELL_ASSETS = [
   "./",
-  "./index.html",
-  "./styles.css",
-  "./js/app.js",
-  "./js/shelterboost-core.js",
-  "./js/keepsake-canvas.js",
+  "./styles.css?v=3",
+  "./js/app.js?v=3",
+  "./js/shelterboost-core.js?v=3",
+  "./js/keepsake-canvas.js?v=3",
   "./data/demo_listings.json",
   "./models/shelterboost_meta.json",
-  "./models/shelterboost_adoption_int8.onnx",
-  "./models/shelterboost_pawpularity_int8.onnx",
+  "./assets/demo/sample_personal_pet.webp",
 ];
 
 self.addEventListener("install", (event) => {
@@ -27,7 +26,7 @@ self.addEventListener("install", (event) => {
       .then((cache) =>
         Promise.all(
           SHELL_ASSETS.map((asset) =>
-            cache.add(new Request(asset, { cache: "reload" })).catch(() => undefined),
+            cache.add(new Request(asset, { cache: "force-cache" })).catch(() => undefined),
           ),
         ),
       )
@@ -39,7 +38,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
@@ -50,7 +49,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) {
+  if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) {
     return;
   }
 
@@ -63,7 +62,7 @@ self.addEventListener("fetch", (event) => {
           return response;
         })
         .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match("./index.html")),
+          caches.match(request).then((cached) => cached || caches.match("./")),
         ),
     );
     return;

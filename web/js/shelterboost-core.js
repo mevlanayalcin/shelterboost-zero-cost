@@ -844,10 +844,8 @@ export class AntiAbuseLedger {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Allocate a sponsor pool away from the Matthew effect: weight is
- * `P(wait > 30d) * (1 + unmet medical need)` so long-stayers with untreated
- * conditions receive the largest share, while a per-pet cap stops any single
- * listing from draining the pool.
+ * Weight each share by `floorWeight + P(wait > 100d) * (1 + unmet medical need)`.
+ * A per-pet cap prevents any single listing from draining the pool.
  *
  * @param {Array<{id:string|number, risk?:number, waitProb?:number, medicalNeed?:number}>} pets
  * @param {number} poolAmount
@@ -1030,7 +1028,7 @@ export function extractPawFeaturesFromListing(listing, meta = {}) {
 
 /**
  * Map a raw adoption student output (expected ordinal 0..4) to an ordered
- * AdoptionSpeed label and a calibrated P(wait > 30d) risk score.
+ * AdoptionSpeed label and a calibrated P(wait > 100d) risk score.
  *
  * @param {number} expectedOrdinal
  * @param {{a:number,b:number}} [riskLogistic] `meta.adoption_student.risk_logistic`
@@ -1304,6 +1302,18 @@ function resolveFusionParams(fusionParams) {
 }
 
 /**
+ * risk_logistic was fitted on AdoptionSpeed == 4 in shelterboost_pipeline.py.
+ * Keep that probability on its original 100-day target. Only the secondary
+ * 30-day tabular input uses a prevalence-based shift in log odds.
+ */
+export function fuseListingRisks(risk100, visualRisk, hasPhoto, meta) {
+  const { long_wait_100, long_wait_30 } = meta.target_registry;
+  const shift = logit(long_wait_30.prevalence) - logit(long_wait_100.prevalence);
+  const risk30Approx = sigmoid(logit(risk100) + shift);
+  return fuseCalibratedRisks(risk100, risk30Approx, visualRisk, hasPhoto, meta.calibrated_fusion);
+}
+
+/**
  * Apply the calibrated nested-OOF logistic fusion stacker.
  *
  * @param {number} tabRisk100 tabular P(wait > 100d) in (0, 1)
@@ -1335,7 +1345,7 @@ export function fuseCalibratedRisks(tabRisk100, tabRisk30, visRisk, hasPhoto, fu
     wait100d,
     wait30d,
     usedVision: visionUsable,
-    mode: hasPhoto ? "fused-int8" : "tabular-only-int8",
+    mode: visionUsable ? "fused-int8" : "tabular-only-int8",
   };
 }
 
@@ -1546,6 +1556,11 @@ function resolveHeaderMap(headerRow) {
 }
 
 const YES_NO_MAP = Object.freeze({ yes: 1, y: 1, true: 1, no: 2, n: 2, false: 2, unknown: 3 });
+const HEALTH_CODES = new Map([
+  ["healthy", 1],
+  ["minor injury", 2],
+  ["serious injury", 3],
+]);
 
 function parseCodeField(value) {
   const key = normalizeLabel(value);
@@ -1616,6 +1631,12 @@ export function parseShelterCsv(csvText) {
       if (raw === "") {
         return 0;
       }
+      if (key === "Health") {
+        const code = HEALTH_CODES.get(normalizeLabel(raw)) ?? Number(raw);
+        if ([0, 1, 2, 3].includes(code)) return code;
+        warn(key, `unknown health status "${raw}"`);
+        return 0;
+      }
       const parsed = parseCodeField(raw);
       if (parsed === null) {
         warn(key, `invalid number "${raw}"`);
@@ -1647,6 +1668,22 @@ export function parseShelterCsv(csvText) {
     });
   }
   return { rows, warnings };
+}
+
+// A blank one-based code and the lack of a photo should not look like
+// observations far outside the training distribution. Keep the original
+// row for display and export, including meaningful zeroes such as age.
+export function extractFeaturesFromCsvRow(row, meta) {
+  const medians = meta.feature_medians;
+  const listing = { ...row };
+  for (const key of [
+    "Type", "Breed1", "Gender", "Color1", "MaturitySize", "FurLength",
+    "Vaccinated", "Dewormed", "Sterilized", "Health", "State",
+  ]) {
+    if (listing[key] === 0) listing[key] = medians[key];
+  }
+  for (const key of PHOTO_FEATURE_COLUMNS) listing[key] = medians[key];
+  return extractFeaturesFromListing(listing, meta);
 }
 
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
@@ -1735,7 +1772,9 @@ export function reconcileBankStatementCsv(csvText, knownPets = []) {
   const knownIds = new Set();
   if (Array.isArray(knownPets)) {
     for (const pet of knownPets) {
-      if (pet && pet.id !== undefined && pet.id !== null) {
+      if (typeof pet === "string") {
+        knownIds.add(pet.toUpperCase());
+      } else if (pet && pet.id !== undefined && pet.id !== null) {
         knownIds.add(String(pet.id).toUpperCase());
       }
     }
@@ -1767,8 +1806,15 @@ export function reconcileBankStatementCsv(csvText, knownPets = []) {
 
   const normalizedHeader = matrix[0].map((cell) => normalizeLabel(cell));
   const findColumn = (predicate) => normalizedHeader.findIndex((label) => predicate(label));
-  const refIndex = findColumn((label) => /(^| )(reference|ref|memo|description|note|remark|transaction)/.test(label));
-  const amountIndex = findColumn((label) => /(amount|credit|debit|value|ringgit|rm|myr)/.test(label));
+  const reference = findColumn((label) => /\b(reference|ref)\b/.test(label));
+  const refIndex = reference >= 0 ? reference : findColumn((label) => /\b(memo|description|note|remark)\b/.test(label) || label === "transaction");
+  // A statement may put withdrawals before deposits. Prefer explicit credits,
+  // and never interpret a debit column or a debit-marked amount as a gift.
+  const credit = findColumn((label) => /\bcredit\b/.test(label) && !/\b(debit|card|balance|limit)\b/.test(label));
+  const amountIndex = credit >= 0 ? credit : findColumn((label) =>
+    /\b(amount|value|ringgit|rm|myr)\b/.test(label) && !/\b(debit|withdrawal|balance|fee)\b/.test(label),
+  );
+  const directionIndex = findColumn((label) => /^(transaction type|type|direction|dr cr|cr dr|debit credit|credit debit)$/.test(label));
   const dateIndex = findColumn((label) => /date/.test(label));
   if (refIndex < 0 || amountIndex < 0) {
     return emptyResult();
@@ -1792,7 +1838,8 @@ export function reconcileBankStatementCsv(csvText, knownPets = []) {
     const tag = match ? match[2].toUpperCase() : null;
     const known = petId !== null && (knownIds.size === 0 || knownIds.has(petId.toUpperCase()));
 
-    if (petId === null || !Number.isFinite(amountRm)) {
+    const debit = directionIndex >= 0 && /^(debit|dr|d|withdrawal)$/i.test(String(cells[directionIndex]).trim());
+    if (petId === null || !Number.isFinite(amountRm) || amount <= 0 || debit) {
       unmatchedCount += 1;
       rows.push({
         date: rawDate,
@@ -2095,7 +2142,7 @@ export function evaluateCoverCandidates(candidates, tieThreshold = 1.5) {
   const gap = runnerUp ? round(winner.value - runnerUp.value, 4) : round(winner.value, 4);
   const tooCloseToCall = Boolean(runnerUp) && gap < threshold;
   const summary = tooCloseToCall
-    ? `Too close to call: ${winner.label} leads ${runnerUp.label} by ${gap.toFixed(1)} pts (< ${threshold} pt noise floor)`
+    ? `Too close to call: ${winner.label} leads ${runnerUp.label} by ${gap.toFixed(1)} pts (< ${threshold}-point tie threshold)`
     : runnerUp
       ? `${winner.label} is the clear cover pick (+${gap.toFixed(1)} pts vs ${runnerUp.label})`
       : `${winner.label} is the only candidate (${winner.value.toFixed(1)} pts)`;
@@ -2119,7 +2166,9 @@ const BUDGET_DEFAULTS = Object.freeze({
   processingFeePct: 2.5,
   staffMinutesPerWeek: 30,
   hourlyRateRm: 22,
-  modelTransferMb: 3.90,
+  modelTransferMb: 3.9,
+  coreTransferMb: 0,
+  studioShare: 1,
   cachedReturnShare: 0.6,
 });
 
@@ -2139,6 +2188,8 @@ export function computeBudgetEconomics(inputs = {}) {
   const staffMinutesPerWeek = Math.max(0, numeric(cfg.staffMinutesPerWeek, 0));
   const hourlyRateRm = Math.max(0, numeric(cfg.hourlyRateRm, 0));
   const modelTransferMb = Math.max(0, numeric(cfg.modelTransferMb, 3.9));
+  const coreTransferMb = Math.max(0, numeric(cfg.coreTransferMb, 0));
+  const studioShare = clamp01(numeric(cfg.studioShare, 1));
   const cachedReturnShare = clamp01(numeric(cfg.cachedReturnShare, 0));
 
   const handoffs = round(activeUsers * handoffRate, 2);
@@ -2152,13 +2203,15 @@ export function computeBudgetEconomics(inputs = {}) {
 
   const newVisitorShare = 1 - cachedReturnShare;
   const newVisitors = activeUsers * newVisitorShare;
-  const transferGb = round((newVisitors * modelTransferMb) / 1024, 4);
+  // Decimal MB and GB. Every uncached visit loads the shell. Only Studio loads ONNX.
+  const transferMbPerNewVisitor = coreTransferMb + studioShare * modelTransferMb;
+  const transferGb = (newVisitors * transferMbPerNewVisitor) / 1000;
   const githubPagesAllowanceGb = 100;
   const hosting = {
     githubPagesGbPerMonth: githubPagesAllowanceGb,
     cloudflarePagesUnlimited: true,
-    transferGbPerNewVisitor: round(modelTransferMb / 1024, 6),
-    transferGbPerMonth: transferGb,
+    transferGbPerNewVisitor: round(transferMbPerNewVisitor / 1000, 6),
+    transferGbPerMonth: round(transferGb, 4),
     withinGitHubPagesAllowance: transferGb <= githubPagesAllowanceGb,
     monthlyHostingUsd: 0,
   };
@@ -2195,6 +2248,8 @@ export function computeBudgetEconomics(inputs = {}) {
       staffMinutesPerWeek,
       hourlyRateRm,
       modelTransferMb,
+      coreTransferMb,
+      studioShare,
       cachedReturnShare,
     },
     funnel: { activeUsers, handoffs, completedGifts },

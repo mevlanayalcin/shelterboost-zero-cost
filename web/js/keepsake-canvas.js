@@ -56,11 +56,22 @@ function drawCoverImage(ctx, image, x, y, width, height) {
   if (!image) {
     ctx.fillStyle = "#e7dfd3";
     ctx.fillRect(x, y, width, height);
-    ctx.fillStyle = "#8a7f72";
+    ctx.fillStyle = "#1d6449";
+    const cx = x + width / 2;
+    const cy = y + height / 2 - 28;
+    for (const [dx, dy, rx, ry, angle] of [
+      [-66, -28, 17, 25, -0.5], [-26, -60, 19, 28, -0.2],
+      [26, -60, 19, 28, 0.2], [66, -28, 17, 25, 0.5],
+      [0, 14, 40, 43, 0], [-28, 34, 30, 26, 0], [28, 34, 30, 26, 0],
+    ]) {
+      ctx.beginPath();
+      ctx.ellipse(cx + dx, cy + dy, rx, ry, angle, 0, 2 * Math.PI);
+      ctx.fill();
+    }
     ctx.font = "500 34px Georgia, serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("Photo preview", x + width / 2, y + height / 2);
+    ctx.fillText("Your pet’s photo", cx, cy + 116);
     return;
   }
   const sourceWidth = image.width || image.videoWidth || width;
@@ -91,7 +102,7 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 4) {
   for (const word of words) {
     const candidate = line.length === 0 ? word : `${line} ${word}`;
     if (ctx.measureText(candidate).width > maxWidth && line.length > 0) {
-      ctx.fillText(line, x, y + lineCount * lineHeight);
+      ctx.fillText(line, x, y + lineCount * lineHeight, maxWidth);
       lineCount += 1;
       line = word;
       if (lineCount >= maxLines) {
@@ -102,7 +113,7 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 4) {
     }
   }
   if (line.length > 0 && lineCount < maxLines) {
-    ctx.fillText(line, x, y + lineCount * lineHeight);
+    ctx.fillText(line, x, y + lineCount * lineHeight, maxWidth);
     lineCount += 1;
   }
   return lineCount;
@@ -153,7 +164,7 @@ function drawFooter(ctx, width, height, { tag, refCode, note }) {
     ctx.fillText(tag, width - pad - 18, footerY);
   }
   if (note) {
-    ctx.fillStyle = "#7a6f62";
+    ctx.fillStyle = "#645747";
     ctx.font = "400 20px Georgia, serif";
     ctx.textAlign = "center";
     ctx.fillText(note, width / 2, height - 42);
@@ -223,7 +234,7 @@ export function renderKeepsakeCard(canvas, options = {}) {
   ctx.fillStyle = "#3b3229";
   ctx.font = "600 30px Georgia, serif";
   ctx.textAlign = "left";
-  ctx.fillText(String(ownerName).slice(0, 48), pad, photoTop + photoHeight + 52);
+  ctx.fillText(String(ownerName).slice(0, 48), pad, photoTop + photoHeight + 52, ownerBoxWidth);
 
   ctx.font = "400 24px Georgia, serif";
   ctx.fillStyle = "#5f5548";
@@ -244,13 +255,13 @@ export function renderKeepsakeCard(canvas, options = {}) {
     }
     if (isDemoPet(shelterPet)) {
       ctx.font = "600 21px Georgia, serif";
-      ctx.fillStyle = theme.accent;
+      ctx.fillStyle = "#80451f";
       ctx.fillText("Demo campaign · No payment collected", pad + ownerBoxWidth + 32, shelterY + 104);
     }
   }
 
   ctx.font = "italic 400 23px Georgia, serif";
-  ctx.fillStyle = "#7a6f62";
+  ctx.fillStyle = "#645747";
   ctx.textAlign = "left";
   wrapText(ctx, theme.caption, pad, height - 156, width - pad * 2, 30, 2);
 
@@ -453,3 +464,25 @@ export function applyConservativeAutoEnhance(sourceCanvas) {
 
 export const KEEPSAKE_TEMPLATE_IDS = Object.freeze(Object.keys(KEEPSAKE_TEMPLATES));
 export const KEEPSAKE_LIMITS = Object.freeze({ portrait: { ...KEEPSAKE_FORMATS.portrait }, square: { ...KEEPSAKE_FORMATS.square } });
+
+
+/** A cancelled share is final. Only unsupported or failed file shares use the fallback. */
+export async function shareOrSaveKeepsake(blob, caption, { navigator, download, copy }) {
+  const name = "shelterboost-keepsake.png";
+  if (!blob) throw new Error("Could not encode the PNG. Try Download PNG.");
+  if (typeof File === "function" && typeof navigator.share === "function") {
+    try {
+      const file = new File([blob], name, { type: "image/png" });
+      const payload = { files: [file], title: "ShelterBoost keepsake", text: caption };
+      if (navigator.canShare?.(payload)) {
+        await navigator.share(payload);
+        return "shared";
+      }
+    } catch (error) {
+      if (error?.name === "AbortError") return "cancelled";
+    }
+  }
+  download(name, blob);
+  await copy(caption);
+  return "downloaded";
+}

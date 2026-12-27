@@ -19,8 +19,12 @@ All 14 demo pet portraits under `web/assets/demo/` (`SB-0001.webp` through `SB-0
 | `SB-0010` | Basil | `assets/demo/SB-0010.webp` | 54.1 KB | 512×512 WebP |
 | `SB-0011` | Hazel | `assets/demo/SB-0011.webp` | 21.7 KB | 512×512 WebP |
 | `SB-0012` | Pickle | `assets/demo/SB-0012.webp` | 23.1 KB | 512×512 WebP |
-| `sample_personal_pet` | Sunny (Sample Owner Pet) | `assets/demo/sample_personal_pet.webp` | 26.1 KB | 512×512 WebP |
+| `sample_personal_pet` | Bella (Sample Owner Pet) | `assets/demo/sample_personal_pet.webp` | 26.1 KB | 512×512 WebP |
 | `sample_dim_intake` | Dim Kennel Intake Sample | `assets/demo/sample_dim_intake.webp` | 38.8 KB | 512×512 WebP |
+
+## Demo reference codes
+
+Each SVG under `web/assets/references/` encodes only its listing ID followed by `-SPOT`, such as `SB-0001-SPOT`. These QR codes contain no payment address, transfer instructions or external link. They illustrate the reference field a shelter can reconcile against a sample statement.
 
 ## Upstream Pretrained Models, Runtime & Dataset Attribution
 

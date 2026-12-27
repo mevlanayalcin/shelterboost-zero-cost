@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import test from "node:test";
+import { shareOrSaveKeepsake } from "../web/js/keepsake-canvas.js";
 
 import {
   AntiAbuseLedger,
@@ -29,6 +30,7 @@ import {
   computeDctPhash,
   describeText,
   emptyPhotoMetrics,
+  extractFeaturesFromCsvRow,
   extractFeaturesFromListing,
   extractImageMetricsFromRgba,
   extractPawFeaturesFromListing,
@@ -44,6 +46,7 @@ import {
   COLOR_CATALOG,
   STATE_CATALOG,
   fuseCalibratedRisks,
+  fuseListingRisks,
   allocateFairSpotlight,
   formatRiskPlainLanguage,
   parseShelterCsv,
@@ -913,6 +916,29 @@ test("STATE_CATALOG lists all 15 Malaysian states from 41324 to 41415", () => {
 /* fuseCalibratedRisks                                                        */
 /* -------------------------------------------------------------------------- */
 
+test("the adoption sigmoid is already a 100-day estimate, only 30 days uses a prevalence shift", () => {
+  const meta = JSON.parse(readText("models/shelterboost_meta.json"));
+  const { long_wait_100: primary, long_wait_30: secondary } = meta.target_registry;
+  const identity = { intercept: 0, w_logit_tab: 1, w_logit_vis: 0, w_photo_missing: 0 };
+  const identityMeta = { ...meta, calibrated_fusion: identity };
+  const atBase = fuseListingRisks(primary.prevalence, null, false, identityMeta);
+  assert.equal(atBase.wait100d, Number(primary.prevalence.toFixed(4)));
+  assert.equal(atBase.wait30d, Number(secondary.prevalence.toFixed(4)));
+  const odds = (p) => p / (1 - p);
+  for (const ordinal of [0.5, 2.2, 3.8]) {
+    const prediction = summariseAdoptionPrediction(ordinal, meta.adoption_student.risk_logistic, meta.thresholds);
+    const odds30 = odds(prediction.risk) * odds(secondary.prevalence) / odds(primary.prevalence);
+    for (const visual of [null, 0.37]) {
+      const result = fuseListingRisks(prediction.risk, visual, visual !== null, meta);
+      const expected = fuseCalibratedRisks(
+        prediction.risk, odds30 / (1 + odds30), visual, visual !== null, meta.calibrated_fusion,
+      );
+      assert.deepEqual(result, expected);
+      assert.ok(result.wait100d <= result.wait30d);
+    }
+  }
+});
+
 test("fuseCalibratedRisks applies the metadata fusion params and reports mode", () => {
   const meta = { calibrated_fusion: JSON.parse(readText("models/shelterboost_meta.json")).calibrated_fusion };
   const fused = fuseCalibratedRisks(0.4, 0.6, 0.5, true, meta.calibrated_fusion);
@@ -942,6 +968,7 @@ test("fuseCalibratedRisks falls back to tabular-only when no photo is present", 
   assert.equal(fused.usedVision, false);
   const noVision = fuseCalibratedRisks(0.4, 0.7, Number.NaN, true);
   assert.equal(noVision.usedVision, false);
+  assert.equal(noVision.mode, "tabular-only-int8");
   const higher = fuseCalibratedRisks(0.8, 0.9, 0.5, true);
   const lower = fuseCalibratedRisks(0.1, 0.2, 0.5, true);
   assert.ok(higher.wait100d > lower.wait100d, "higher tabular risk must produce higher fused risk");
@@ -1056,6 +1083,55 @@ test("parseShelterCsv handles quoted commas and newlines and maps human labels",
   assert.equal(rows[1].Color1, 7);
   assert.equal(rows[1].State, 41327);
   assert.match(rows[1].Description, /Loves\s+windows/);
+});
+
+test("CSV health labels map to the intake form codes without treating yes/no as a diagnosis", () => {
+  const health = ["Healthy", "minor INJURY", "Serious injury", "2", "", "yes", "4"];
+  const csv = ["type,age,breed,color,state,health", ...health.map((v) =>
+    `Dog,48,Mixed Breed,Brown,Perak,${v}`)].join("\n");
+  const { rows, warnings } = parseShelterCsv(csv);
+  assert.deepEqual(rows.map((row) => row.Health), [1, 2, 3, 2, 0, 0, 0]);
+  assert.deepEqual(warnings.map((w) => [w.row, w.field]), [[7, "Health"], [8, "Health"]]);
+});
+
+test("CSV scoring uses training medians before deriving medical and size features", () => {
+  const meta = JSON.parse(readText("models/shelterboost_meta.json"));
+  const row = Object.freeze(parseShelterCsv(SAMPLE_CSV).rows[0]);
+  const tensor = extractFeaturesFromCsvRow(row, meta);
+  const value = (key) => tensor[meta.student_features.indexOf(key)];
+  for (const key of [
+    "Gender", "MaturitySize", "FurLength", "Vaccinated", "Dewormed", "Sterilized", "Health",
+    ...PHOTO_FEATURE_COLUMNS,
+  ]) {
+    assert.equal(value(key), Math.fround(meta.feature_medians[key]), key);
+  }
+  assert.equal(value("medical_score"), 0.5);
+  assert.equal(value("is_baby"), 0);
+  assert.equal(row.Dewormed, 0);
+});
+
+test("CSV scoring preserves supplied intake values and legitimate zeroes", () => {
+  const meta = JSON.parse(readText("models/shelterboost_meta.json"));
+  const csv = [
+    "type,age,breed,breed2,color,color2,color3,state,gender,size,fur,vaccinated,dewormed,sterilized,health",
+    "Cat,0,Tabby,0,White,0,0,Perak,1,1,3,Yes,No,Yes,Minor injury",
+  ].join("\n");
+  const row = parseShelterCsv(csv).rows[0];
+  const tensor = extractFeaturesFromCsvRow(row, meta);
+  for (const key of INTAKE_COLUMNS) {
+    assert.equal(tensor[meta.student_features.indexOf(key)], row[key], key);
+  }
+  assert.equal(tensor[meta.student_features.indexOf("is_baby")], 1);
+  assert.equal(tensor[meta.student_features.indexOf("medical_score")], 0.5);
+});
+
+test("every demo handoff QR identifies its own campaign and embeds no links", () => {
+  const { listings } = JSON.parse(readFileSync(path.join(WEB, "data/demo_listings.json"), "utf8"));
+  for (const { id } of listings) {
+    const svg = readFileSync(path.join(WEB, "assets/references", `${id}.svg`), "utf8");
+    assert.ok(svg.includes(`<title>${id}-SPOT</title>`));
+    assert.doesNotMatch(svg, /href=|<script|<image|<foreignObject/i);
+  }
 });
 
 test("parseShelterCsv reports row-level warnings for invalid fields", () => {
@@ -1377,6 +1453,20 @@ test("computeBudgetEconomics computes fees, labor, hosting caps, and hosted-API 
   assert.equal(econ.hostedApiComparison.savingsUsd, econ.hostedApiComparison.hostedApiMonthlyUsd);
 });
 
+test("origin budget counts the shell once and only downloads ONNX for uncached Studio visits", () => {
+  const { total_onnx_bytes } = JSON.parse(readText("models/shelterboost_meta.json")).onnx_manifest;
+  const options = {
+    activeUsers: 1000, cachedReturnShare: 0.6, studioShare: 0.25,
+    coreTransferMb: 0.672, modelTransferMb: total_onnx_bytes / 1e6,
+  };
+  const transfer = (changes) => computeBudgetEconomics({ ...options, ...changes }).hosting.transferGbPerMonth;
+  assert.equal(transfer(), Number(((400 * 672000 + 100 * total_onnx_bytes) / 1e9).toFixed(4)));
+  assert.equal(transfer({ studioShare: 0 }), 0.2688);
+  assert.equal(transfer({ cachedReturnShare: 1 }), 0);
+  assert.equal(transfer({ cachedReturnShare: 0, studioShare: 1 }),
+    Number((0.672 + total_onnx_bytes / 1e6).toFixed(4)));
+});
+
 test("computeBudgetEconomics scales transfer caps and clamps nonsense inputs", () => {
   const huge = computeBudgetEconomics({
     activeUsers: 50_000,
@@ -1429,8 +1519,11 @@ test("web/sw.js is a same-origin cache-first offline service worker", () => {
   assert.match(source, /addEventListener\("activate"/);
   assert.match(source, /addEventListener\("fetch"/);
   assert.match(source, /caches\.open\(CACHE_NAME\)/);
-  assert.match(source, /index\.html/);
-  assert.match(source, /shelterboost_pawpularity_int8\.onnx/);
+  const shell = source.match(/const SHELL_ASSETS = \[([\s\S]*?)\];/)[1];
+  assert.match(shell, /"\.\/"/);
+  assert.doesNotMatch(shell, /\.onnx/, "models are cache-on-demand only");
+  assert.doesNotMatch(readText("index.html"), /<script[^>]*src="[^"]*onnxruntime-web/);
+  assert.match(source, /key\.startsWith\(CACHE_PREFIX\)/, "leave other GitHub Pages caches alone");
   assert.match(source, /url\.origin !== self\.location\.origin/);
   assert.doesNotMatch(source, /innerHTML|eval\(/);
   assert.ok(!new RegExp("petfinder" + "\\.my", "i").test(source));
@@ -1468,5 +1561,71 @@ test("web ships zero .png/.jpg/.csv assets and zero stub markers", () => {
       assert.ok(!text.includes(marker), `${file} contains an unfinished-work marker`);
     }
     assert.doesNotMatch(text, /(KGAT_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})/);
+  }
+});
+
+test("bank reconciler excludes withdrawals and only confirms positive credits", () => {
+  const csv = [
+    "Transaction Date,Debit (RM),Credit (RM),Reference",
+    "2026-01-01,25,,SB-0001-SPOT",
+    "2026-01-02,,10,SB-0001-SPOT",
+    "2026-01-03,,0,SB-0001-SPOT",
+    "2026-01-04,,-8,SB-0001-SPOT",
+    "2026-01-05,,10,SB-9999-SPOT",
+  ].join("\n");
+  const result = reconcileBankStatementCsv(csv, ["SB-0001"]);
+  assert.equal(result.confirmedRm, 10);
+  assert.equal(result.confirmedCount, 1);
+  assert.equal(result.unmatchedCount, 4);
+  assert.equal(reconcileBankStatementCsv("Reference,Debit Amount\nSB-0001-SPOT,40").confirmedCount, 0);
+  const signed = "Reference,Amount,Type\nSB-0001-SPOT,25,DR\nSB-0001-SPOT,5,CR";
+  assert.equal(reconcileBankStatementCsv(signed).confirmedRm, 5);
+});
+
+test("Web Share sends a PNG File and the same caption to the device", async () => {
+  const blob = new Blob(["pixels"], { type: "image/png" });
+  let payload;
+  const status = await shareOrSaveKeepsake(blob, "For Bella", {
+    navigator: { canShare: () => true, share: async (data) => { payload = data; } },
+    download: assert.fail,
+    copy: assert.fail,
+  });
+  assert.equal(status, "shared");
+  assert.equal(payload.files.length, 1);
+  assert.ok(payload.files[0] instanceof File);
+  assert.equal(payload.files[0].type, "image/png");
+  assert.equal(payload.files[0].name, "shelterboost-keepsake.png");
+  assert.equal(await payload.files[0].text(), "pixels");
+  assert.equal(payload.text, "For Bella");
+});
+
+test("cancelling the share sheet does not download or overwrite the clipboard", async () => {
+  const status = await shareOrSaveKeepsake(new Blob(["pixels"]), "For Bella", {
+    navigator: {
+      canShare: () => true,
+      share: async () => { throw new DOMException("Cancelled", "AbortError"); },
+    },
+    download: assert.fail,
+    copy: assert.fail,
+  });
+  assert.equal(status, "cancelled");
+});
+
+test("absent or rejected Web Share downloads once and copies the WhatsApp / Instagram caption", async () => {
+  const blob = new Blob(["pixels"], { type: "image/png" });
+  for (const navigator of [
+    {},
+    { canShare: () => false, share: assert.fail },
+    { canShare: () => { throw new TypeError(); }, share: assert.fail },
+    { canShare: () => true, share: async () => { throw new DOMException("Denied", "NotAllowedError"); } },
+  ]) {
+    const calls = [];
+    const result = await shareOrSaveKeepsake(blob, "For Bella", {
+      navigator,
+      download: (name, data) => calls.push([name, data]),
+      copy: async (text) => calls.push(text),
+    });
+    assert.equal(result, "downloaded");
+    assert.deepEqual(calls, [["shelterboost-keepsake.png", blob], "For Bella"]);
   }
 });

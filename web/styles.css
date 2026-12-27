@@ -95,7 +95,7 @@ h3 {
 
 p {
   margin: 0 0 0.9rem;
-  max-width: 68ch;
+  max-width: 72ch;
 }
 
 code {
@@ -228,7 +228,7 @@ code {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
-  margin: 1.75rem 0 0;
+  margin: 1rem 0 0;
   padding-bottom: 0.4rem;
   border-bottom: 1px solid var(--rule);
 }
@@ -307,6 +307,30 @@ button {
   color: var(--ink);
 }
 
+button,
+input:not([type="checkbox"]),
+select,
+textarea,
+.checkbox-label,
+.link-list a {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  color: var(--ink-soft);
+  border-color: var(--rule);
+  background: var(--paper-deep);
+}
+
+button[hidden],
+.button-row[hidden],
+.status:empty,
+.candidate-grid:empty {
+  display: none;
+}
+
 input[type="text"],
 input[type="search"],
 input[type="number"],
@@ -344,6 +368,7 @@ textarea[aria-invalid="true"] {
 }
 
 fieldset {
+  min-width: 0;
   margin: 0 0 1.35rem;
   padding: 1.1rem 1.2rem 1.2rem;
   border: 1px solid var(--rule);
@@ -386,14 +411,14 @@ button:active {
   transform: translateY(1px);
 }
 
-button.primary {
+button.primary:not(:disabled) {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--paper);
   padding-inline: 1.4rem;
 }
 
-button.primary:hover {
+button.primary:hover:not(:disabled) {
   background: var(--accent-ink);
 }
 
@@ -592,6 +617,18 @@ input[type="file"]:focus-visible {
 
 /* Container query: collapse to stacked cards when the table shell is narrow. */
 @container (max-width: 44rem) {
+  .responsive-table,
+  .responsive-table tbody,
+  .responsive-table caption,
+  .responsive-table tbody th {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .responsive-table .numeric {
+    white-space: normal;
+  }
+
   .responsive-table thead {
     position: absolute;
     width: 1px;
@@ -764,7 +801,8 @@ input[type="file"]:focus-visible {
   }
 
   .field {
-    min-width: 100%;
+    width: 100%;
+    min-width: 0;
   }
 }
 
@@ -816,6 +854,11 @@ input[type="file"]:focus-visible {
   font-size: 0.8rem;
 }
 
+button.primary,
+button[aria-pressed] {
+  transition: transform 90ms ease-in;
+}
+
 .currency-button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--paper);
@@ -831,7 +874,7 @@ input[type="file"]:focus-visible {
 }
 
 .hero-intro {
-  max-width: 62rem;
+  max-width: 74rem;
 }
 
 .hero-intro .lede {
@@ -863,6 +906,18 @@ input[type="file"]:focus-visible {
   display: none;
 }
 
+.studio-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  margin-bottom: 0.55rem;
+}
+
+.studio-heading h2 {
+  margin: 0;
+}
+
 .studio-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
@@ -882,6 +937,7 @@ input[type="file"]:focus-visible {
 }
 
 .studio-preview {
+  text-align: center;
   position: sticky;
   top: 1rem;
   padding: 1rem;
@@ -892,11 +948,26 @@ input[type="file"]:focus-visible {
 }
 
 .studio-preview canvas {
-  width: 100%;
+  display: block;
+  margin-inline: auto;
+  width: min(100%, 70vh);
   height: auto;
   border-radius: var(--radius-sm);
   border: 1px solid var(--rule);
   background: var(--paper-deep);
+}
+
+.studio-preview .help {
+  margin: 0.5rem auto 0;
+}
+
+#keepsake-caption,
+#card-banner,
+.candidate-card,
+#cover-result,
+#enhance-result,
+.summary-grid {
+  overflow-wrap: anywhere;
 }
 
 .section-head {
@@ -1077,6 +1148,7 @@ dialog::backdrop {
 }
 
 .icon-button {
+  flex-shrink: 0;
   padding: 0.3rem 0.6rem;
   font-size: 0.8rem;
 }
@@ -1092,6 +1164,26 @@ dialog::backdrop {
 .handoff-box p {
   margin: 0 0 0.25rem;
   max-width: none;
+}
+
+.reference-preview {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.reference-preview > div {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.reference-preview .help {
+  margin-bottom: 0.6rem;
+}
+
+#support-pet-name {
+  margin-top: 0.75rem;
 }
 
 .handoff-label {
@@ -1139,6 +1231,32 @@ dialog::backdrop {
   background: var(--swatch, var(--paper-deep));
 }
 
+.cover-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: center;
+}
+
+.cover-controls .button-row {
+  margin: 0.5rem 0 0;
+}
+
+.cover-controls .help {
+  max-width: none;
+}
+
+#photo-dropzone {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+#photo-dropzone.is-active input {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
 .candidate-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
@@ -1151,6 +1269,57 @@ dialog::backdrop {
   border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
   background: var(--paper);
+}
+
+@media (min-width: 50.01rem) {
+  .candidate-card:only-child {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0 1rem;
+    align-items: center;
+  }
+
+  .candidate-card:only-child canvas {
+    grid-column: 1;
+    grid-row: 1 / 4;
+    max-height: 11rem;
+    margin: 0;
+  }
+}
+
+.photo-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  max-width: 42rem;
+}
+
+.photo-comparison figure {
+  margin: 0;
+}
+
+.photo-comparison canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  max-height: 14rem;
+  border-radius: var(--radius-sm);
+  margin-block: 0.6rem;
+}
+
+.photo-comparison figcaption {
+  font-size: clamp(0.82rem, 2vw, 1rem);
+  font-weight: 700;
+}
+
+#enhance-result .metric {
+  margin-block: 0.75rem;
+  font-size: clamp(1.15rem, 2vw, 1.55rem);
+}
+
+#enhance-result .help {
+  max-width: 75ch;
+  margin-top: 0.5rem;
 }
 
 .candidate-card.is-duplicate {
@@ -1207,11 +1376,39 @@ dialog::backdrop {
 }
 
 .checkbox-label {
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+.checkbox-label input {
+  margin: 0;
+  width: 44px;
+  height: 44px;
+  appearance: none;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.checkbox-label input::before {
+  content: "";
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--accent);
+  border-radius: 5px;
+  width: 1.35rem;
+  height: 1.35rem;
+  line-height: 1;
+}
+
+.checkbox-label input:checked::before {
+  content: "✓";
+  color: var(--paper);
+  background: var(--accent);
 }
 
 /* ------------------------------------------------ benchmark + chart */
@@ -1302,11 +1499,14 @@ dialog::backdrop {
 }
 
 .link-list a {
+  display: inline-flex;
+  align-items: center;
   color: var(--accent-ink);
   font-weight: 600;
 }
 
 @media (max-width: 50rem) {
+  .cover-controls,
   .studio-grid,
   .publisher-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1314,5 +1514,74 @@ dialog::backdrop {
 
   .studio-preview {
     position: static;
+    order: -1;
+    justify-self: center;
+    width: min(100%, 25rem);
+  }
+}
+
+@media (max-width: 44rem) {
+  .tab-extra,
+  .hero-eyebrow {
+    display: none;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem;
+    padding: 0;
+    border: none;
+    margin-top: 0.5rem;
+  }
+
+  .tab {
+    font-size: 0.92rem;
+    transition: none;
+    padding: 0.5rem 0.35rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-sm);
+  }
+
+  .tab[aria-selected="true"] {
+    background: var(--accent);
+    color: var(--paper);
+    border-color: var(--accent);
+    box-shadow: none;
+  }
+
+  .hero h1 {
+    font-size: 1.6rem;
+    text-wrap: balance;
+  }
+
+  .lede,
+  .panel-lede {
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+
+  .studio-heading button,
+  .studio-form .button-row button,
+  .cover-picker .button-row button {
+    flex: 1 1 100%;
+  }
+
+  .studio-heading h2 {
+    font-size: 1.32rem;
+  }
+
+  .studio-preview,
+  .studio-form,
+  fieldset {
+    padding: 0.75rem;
+  }
+
+  .field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio-grid {
+    gap: 0.8rem;
   }
 }
