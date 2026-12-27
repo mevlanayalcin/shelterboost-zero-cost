@@ -42,7 +42,7 @@ Targets are never mixed: `Speed == 4` (>100 days, 28.0% base) and `Speed >= 3` (
 python3 -m http.server -d web 8000     # open http://localhost:8000
 ```
 
-The supporter keepsake route cold-loads under 600 KB; the 3.89 MB vision ONNX loads lazily in Shelter Studio and is cached by the service worker. If onnxruntime-web is unreachable the badge switches to `Offline Fallback` and ridge/logistic coefficients from metadata keep the app usable.
+The supporter keepsake route cold-loads at 672 KB (live Chrome CDP measured); the 3.89 MB vision ONNX loads lazily in Shelter Studio and is cached by the service worker. If onnxruntime-web is unreachable the badge switches to `Offline Fallback` and ridge/logistic coefficients from metadata keep the app usable.
 
 ```bash
 python src/shelterboost_pipeline.py --self-test

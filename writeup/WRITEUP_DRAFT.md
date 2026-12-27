@@ -38,7 +38,7 @@ All rows share the same held-out folds. `Speed == 4` = no adoption recorded by 1
 | B6 | Offline multimodal teacher (intake + SigLIP + DINOv2) | **0.4368** | 0.7756 | 0.5651 | 0.1620 | 37.03% | 0.7242 | 0.7174 | 0.2122 | 65.01% |
 | B7 | Offline full-listing upper bound | **0.4507** | 0.7709 | 0.5554 | 0.1680 | 34.48% | 0.7286 | 0.7207 | 0.2107 | — |
 
-B5 fusion uses `sigmoid(intercept + w_tab·logit(p_tab) + w_vis·logit(p_vis) + missing_photo_adjustment)` with `p100 <= p30` enforced. B5 calibration is tight: `ECE@10bin = 0.0077` (S4) and `0.0079` (S3). Subgroup errors remain visible (`no_photo` S4 AUC `0.5961` versus `has_photo` `0.7208`; cats `0.7067`, dogs `0.7433`).
+B5 fusion uses `sigmoid(intercept + w_tab·logit(p_tab) + w_vis·logit(p_vis) + missing_photo_adjustment)` with `p100 <= p30` enforced. B3/B4/B5 outer-fold metrics evaluate the exact fold-matched student architecture and nested calibration pipeline prior to final full-data int8 export, paired with the exact shipped ONNX SHA-256 digests (adoption `f9fb0653...`, vision `b97b70a4...`) and fp32-vs-int8 parity (`Spearman 0.9992` / `0.9996`). B5 calibration is tight: `ECE@10bin = 0.0077` (S4) and `0.0079` (S3). Subgroup errors remain visible (`no_photo` S4 AUC `0.5961` versus `has_photo` `0.7208`; cats `0.7067`, dogs `0.7433`).
 
 ## Vision Student & Photo Coach
 
@@ -54,10 +54,11 @@ Zero marginal inference cost: compute runs on the visitor's CPU via WASM, with n
 
 | Cost line | Realistic figure |
 |---|---|
-| Initial supporter route (keepsake studio, no vision model) | `< 600 KB` cold load (HTML/CSS/JS + demo `.webp`), zero ONNX |
+| Initial supporter route (keepsake studio, no vision model) | `672 KB` measured cold load (live Chrome CDP; HTML/CSS/JS + demo `.webp`), zero ONNX — `~0.67 GB` per 1,000 uncached core visits |
 | Lazy vision ONNX (`shelterboost_pawpularity_int8.onnx`) | `3.89 MB` fetched only when Shelter Studio runs; cached by service worker after first visit |
+| Shelter Studio total cold load | `~4.51 MB` (`3.90 MB` dual int8 ONNX + WASM runtime + core route) when opening Shelter Studio |
 | Tabular int8 ONNX | `6.7 KB` |
-| Static hosting | GitHub Pages free tier (`100 GB/month` soft cap) with a Cloudflare Pages mirror (unlimited bandwidth) — `$0.00/month` at demo scale; modelled `$0.45/month` at 100K active users (`$0.0045` per 1K) |
+| Static hosting | GitHub Pages free tier (`100 GB/month` soft cap) with a Cloudflare Pages mirror (`$0.00` unlimited bandwidth) — `$0.00/month` at demo scale; e.g., `~1.8 GB` per 1,000 monthly visits at 60% Service Worker cache hit rate and 25% Studio usage, well within both allowances; modelled `$0.45/month` at 100K active users (`$0.0045` per 1K) |
 | Payment processing | Shelter-owned rail only; modelled example `~3%` processing fee (`RM`/USD), deducted before net shelter proceeds |
 | Zero-donation scenario | `$0.00` raised, `$0.00` hosting and inference outlay; optional staff time (e.g. `10 min/week`) is the only non-cash cost |
 
@@ -69,6 +70,6 @@ The benchmark is observational: it shows fixed promotion slots land on historica
 
 ## Reproducibility & Licenses
 
-Kaggle Notebook: `https://www.kaggle.com/code/mevlanayaln/shelterboost-zero-cost-grouped-cv-int8-onnx`. Repo: `https://github.com/mevlanayalcin/shelterboost-zero-cost`. Live demo: `https://mevlanayalcin.github.io/shelterboost-zero-cost/`. All numbers come from `web/models/shelterboost_meta.json`. Code MIT; docs CC BY 4.0; upstream weights Apache-2.0 (SigLIP-SO400M-384, DINOv2-Large) and BSD-3-Clause (MobileNetV3-Small) with attribution in `web/assets/ATTRIBUTION.md`. Zero live scraping, zero API keys, zero raw Competition Data redistributed.
+Walkthrough video: `media/shelterboost_walkthrough_v2.mp4` (`160.07s <= 165s`, `7.2 MB`, `1920x1080` narrated, captions `media/walkthrough_v2.srt`; YouTube upload link attached at final Kaggle submission before `2027-02-28`). Kaggle Notebook: `https://www.kaggle.com/code/mevlanayaln/shelterboost-zero-cost-grouped-cv-int8-onnx`. Repo: `https://github.com/mevlanayalcin/shelterboost-zero-cost`. Live demo: `https://mevlanayalcin.github.io/shelterboost-zero-cost/`. All numbers come from `web/models/shelterboost_meta.json`. Code MIT; docs CC BY 4.0; upstream weights Apache-2.0 (SigLIP-SO400M-384, DINOv2-Large) and BSD-3-Clause (MobileNetV3-Small) with attribution in `web/assets/ATTRIBUTION.md`. Zero live scraping, zero API keys, zero raw Competition Data redistributed.
 
 **Pilot outreach status (`2026-12-27`):** Wave 1 async email outreach has been sent to 13 organizations (10 Malaysian shelters/rescues + 3 Turkish usability partners, sourced exclusively from each organization's own public website; 0 replies recorded at send time; follow-up scheduled `2027-01-02`; full protocol in `writeup/SHELTER_PILOT_PROTOCOL.md`).

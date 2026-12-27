@@ -9,7 +9,7 @@
 | Wave 1 | `2026-12-27` | Turkey (3 secondary usability rescue associations) | 3 | 0 | 0 | 0 | `2027-01-02` |
 
 ## Scope and timing
-Mid-January 2027 outreach to 1 real animal shelter or rescue org in Malaysia or Turkey. Onboarding cutoff: Feb 10, 2027. 14-day pilot completed before Feb 28, 2027. Eligibility: `N >= 20` active unadopted listings. If no shelter completes onboarding, stop and report outreach log; do not substitute another site.
+Wave 1 async outreach launched `2026-12-27` to 13 organizations (10 Malaysia primary shelters + 3 Turkey secondary usability partners; 0 replies at send time). Polite follow-up scheduled `2027-01-02`; optional Wave 2 mid-January 2027 if needed. We seek 1 real animal shelter or rescue org in Malaysia or Turkey. Onboarding cutoff: Feb 10, 2027. 14-day pilot completed before Feb 28, 2027. Eligibility: `N >= 20` active unadopted listings. If no shelter completes onboarding, stop and report outreach log; do not substitute another site.
 
 ## Design and unit of randomization
 14-day pilot. Unit: listing. `1:1` stratified randomization within the shelter, matched by species + age band. Fallback if listing-level assignment is infeasible: alternating weekly promotion slots, pre-assigned before start. Control arm: shelter’s usual featured-pet selection / posting order. Treatment arm: ShelterBoost `intake_only` WASM top-K priority + 25%-per-pet sponsor concentration cap. Log assignment before promotion. No re-randomization.

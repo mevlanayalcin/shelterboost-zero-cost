@@ -31,9 +31,9 @@
 - **Caption:** "Naive K-Fold inflates AUC by 0.0404; our grouped RescuerID plus pHash folds do not — and the offline multimodal teacher reaches QWK 0.4368 with Top-20% 37.03%."
 
 **2:10–2:30 — $0.00 Budget Deployment Proof**
-- **Screen:** Scroll the cost calculator; cut to a short Network-panel capture showing `<600 KB` cold supporter route, lazy `3.89 MB` vision ONNX, service-worker cache hit on reload.
+- **Screen:** Scroll the cost calculator; cut to a short Network-panel capture showing `672 KB` cold supporter route, lazy `3.89 MB` vision ONNX, service-worker cache hit on reload.
 - **Action:** Toggle **Zero-Donation** scenario → show payment fee line and net shelter proceeds → point to `100 GB/month` GitHub Pages tier with Cloudflare Pages mirror.
-- **Caption:** "The supporter route loads under 600 KB, vision ONNX loads on demand and caches in the service worker, hosting stays at zero, and payment fees come off the shelter's own rail — even with zero donations, server cost is zero."
+- **Caption:** "The supporter route loads at 672 KB, vision ONNX loads on demand and caches in the service worker, hosting stays at zero, and payment fees come off the shelter's own rail — even with zero donations, server cost is zero."
 
 **2:30–2:45 — Limitations & Close**
 - **Screen:** Scroll the dedicated Limitations & Live Pilot section; cut to closing card with live URL and repo.
