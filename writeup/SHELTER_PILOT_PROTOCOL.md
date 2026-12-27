@@ -1,6 +1,12 @@
 # SHELTER_PILOT_PROTOCOL.md
 
-**Status:** Pre-registered. No pilot results yet. This is a non-causal 2-week feasibility and randomized-allocation protocol, not a claimed outcome study.
+**Status:** Active async outreach underway (`2026-12-27`: **13 organizations emailed** — 10 Malaysian shelters/rescues as primary in-distribution partners + 3 Turkish rescues as secondary usability partners; `0` replies recorded at send time; one polite follow-up scheduled after 5 business days). No pilot outcomes are claimed yet. All contacts were sourced strictly from each organization's own public website (zero `petfinder.my` scraping). Private email correspondence and donor PII are never published.
+
+## Outreach Log (Aggregate, Public-Safe)
+| Wave | Date (UTC) | Cohort | Sent | Replies | Approved Campaigns | Confirmed Contributions | Follow-up Planned |
+|---|---|---|---:|---:|---:|---:|---|
+| Wave 1 | `2026-12-27` | Malaysia (10 shelters across Selangor, PJ, Ipoh, Penang, Johor, Negeri Sembilan, Sarawak, Sabah) | 10 | 0 | 0 | 0 | `2027-01-02` |
+| Wave 1 | `2026-12-27` | Turkey (3 secondary usability rescue associations) | 3 | 0 | 0 | 0 | `2027-01-02` |
 
 ## Scope and timing
 Mid-January 2027 outreach to 1 real animal shelter or rescue org in Malaysia or Turkey. Onboarding cutoff: Feb 10, 2027. 14-day pilot completed before Feb 28, 2027. Eligibility: `N >= 20` active unadopted listings. If no shelter completes onboarding, stop and report outreach log; do not substitute another site.

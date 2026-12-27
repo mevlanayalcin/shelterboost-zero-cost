@@ -70,3 +70,5 @@ The benchmark is observational: it shows fixed promotion slots land on historica
 ## Reproducibility & Licenses
 
 Kaggle Notebook: `https://www.kaggle.com/code/mevlanayaln/shelterboost-zero-cost-grouped-cv-int8-onnx`. Repo: `https://github.com/mevlanayalcin/shelterboost-zero-cost`. Live demo: `https://mevlanayalcin.github.io/shelterboost-zero-cost/`. All numbers come from `web/models/shelterboost_meta.json`. Code MIT; docs CC BY 4.0; upstream weights Apache-2.0 (SigLIP-SO400M-384, DINOv2-Large) and BSD-3-Clause (MobileNetV3-Small) with attribution in `web/assets/ATTRIBUTION.md`. Zero live scraping, zero API keys, zero raw Competition Data redistributed.
+
+**Pilot outreach status (`2026-12-27`):** Wave 1 async email outreach has been sent to 13 organizations (10 Malaysian shelters/rescues + 3 Turkish usability partners, sourced exclusively from each organization's own public website; 0 replies recorded at send time; follow-up scheduled `2027-01-02`; full protocol in `writeup/SHELTER_PILOT_PROTOCOL.md`).

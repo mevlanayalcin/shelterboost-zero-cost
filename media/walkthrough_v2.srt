@@ -1,0 +1,35 @@
+1
+00:00:00,000 --> 00:00:14,651
+People love sharing photos of their pets. What if that everyday moment helped a shelter animal who gets overlooked? ShelterBoost turns a visitor's own pet photo into a free keepsake card paired with a shelter pet who needs extra visibility — privately in the browser, for zero server cost.
+
+2
+00:00:14,722 --> 00:00:28,366
+Instead of a dry table or stigmatizing risk scores, supporters browse warm photo cards with plain frequency language, clear Malaysian Ringgit care examples, and an unmistakable demo-campaign label. Zero raw competition data is redistributed.
+
+3
+00:00:28,437 --> 00:00:40,676
+Three taps reach the shelter's own official donation rail with a copyable reference tag — ShelterBoost never touches funds. Supporters can also download a zero-server monthly calendar reminder so a single visit becomes steady recurring support.
+
+4
+00:00:40,747 --> 00:01:00,150
+Shelter Studio replaces numeric codes with plain breed, color, and Malaysian state selectors. Uploading a dim intake photo lazy-loads our 3.89-megabyte MobileNetV3-Small int8 vision model and scores it locally in WebAssembly in about 40 milliseconds, fusing tabular and visual probabilities for both over-100-day and over-30-day waits.
+
+5
+00:01:00,221 --> 00:01:16,482
+One click applies conservative exposure and 4-by-5 framing on Canvas, then independently re-runs the vision model and reports the real delta — positive, neutral, or negative — against an empirically measured 1.5-point noise floor, alongside a 64-bit perceptual hash duplicate guard.
+
+6
+00:01:16,553 --> 00:01:33,402
+Shelters drop a full CSV of listings to score every pet locally in under two seconds. Our 80-20 Fair Spotlight policy pairs top long-wait priorities with discovery rotation and staff overrides, exporting sponsor cards, safe hashtag links, embed snippets, and formula-safe CSVs.
+
+7
+00:01:33,473 --> 00:01:47,726
+Because static apps cannot enforce payment security in browser storage, ShelterBoost never counts clicks as money. Shelters drop their bank or DuitNow CSV locally to match SB reference codes on-device and export aggregate-only confirmed totals with zero donor personal data.
+
+8
+00:01:47,797 --> 00:02:17,060
+Every number comes from one verified manifest with separate columns for over-100-day and over-30-day targets. Grouping by RescuerID and perceptual hash prevents a 0.0404 AUC leakage inflation. Across 507 held-out Malaysian shelters, our shipped 3.9-megabyte browser fusion captures 33.7 percent long-stayers in the top 20 percent — up 6.5 percentage points over oldest-animal-first and 1.72 times random, reaching 0.771 AUC on shelters with 20 or more pets.
+
+9
+00:02:17,131 --> 00:02:39,941
+Initial supporter load stays under 700 kilobytes with Service Worker caching and zero hosted inference fees, backed by a transparent calculator including the zero-donation downside. Historical Malaysian data is observational and right-censored, and async email outreach to 13 shelters is underway. Code is MIT, docs are CC BY 4.0, and the public Kaggle Notebook reproduces every metric end to end.
