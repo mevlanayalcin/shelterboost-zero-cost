@@ -1,8 +1,8 @@
 /**
- * ShelterBoost Zero-Cost — v2.0 UI layer.
+ * ShelterBoost Zero-Cost — v2.2 UI layer.
  *
  * Tab 1 (Lend Your Spotlight) boots in Fast Mode using precomputed int8 photo
- * scores paired with local tabular coefficients. The 3.89 MB MobileNetV3-Small
+ * scores paired with local tabular coefficients. The dual-head
  * int8 vision ONNX model is lazy-loaded only when the user opens Tab 2,
  * uploads a photo, or presses Run Live Vision ONNX. If onnxruntime-web cannot
  * load (offline, CDN blocked), predictions degrade to the pure-JS coefficients
@@ -42,17 +42,17 @@ import {
   resolvePawpularitySource,
   rgbaToNchwFloat32,
   summariseAdoptionPrediction,
-} from "./shelterboost-core.js?v=3";
+} from "./shelterboost-core.js?v=4";
 
 import {
   applyConservativeAutoEnhance,
   renderKeepsakeCard,
   renderShelterSponsorCard,
   shareOrSaveKeepsake,
-} from "./keepsake-canvas.js?v=3";
+} from "./keepsake-canvas.js?v=4";
 
-const META_URL = "models/shelterboost_meta.json";
-const DEMO_URL = "data/demo_listings.json";
+const META_URL = "models/shelterboost_meta.json?v=4";
+const DEMO_URL = "data/demo_listings.json?v=4";
 const ORT_CDN_ROOT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
 const PAW_ONNX_NAME = "shelterboost_pawpularity_int8.onnx";
 const SAMPLE_PET_URL = "assets/demo/sample_personal_pet.webp";
@@ -223,6 +223,9 @@ async function loadListings() {
     throw new Error(`could not load ${DEMO_URL} (HTTP ${response.status}).`);
   }
   const payload = await response.json();
+  if (payload.vision_sha256 !== state.meta.pawpularity_student.sha256) {
+    throw new Error("The cached demo scores belong to another model. Refresh the app to update them.");
+  }
   state.listings = Array.isArray(payload.listings) ? payload.listings : [];
   if (state.listings.length === 0) {
     throw new Error("demo_listings.json contains no listings.");
@@ -324,10 +327,10 @@ async function loadVisionSession() {
       ort.env.wasm.wasmPaths = ORT_CDN_ROOT;
     }
     if (resolvePawpularitySource(state.meta, { onnxAvailable: true }) === "vision-onnx") {
-      const pawPath = `models/${state.meta.pawpularity_student.onnx ?? PAW_ONNX_NAME}`;
+      const pawPath = `models/${state.meta.pawpularity_student.onnx ?? PAW_ONNX_NAME}?v=${state.meta.pawpularity_student.sha256}`;
       try {
         paw = await ort.InferenceSession.create(pawPath, options);
-        pawReason = "int8 vision student loaded (3.89 MB)";
+        pawReason = `${visionDescription()} loaded`;
       } catch (error) {
         pawReason = `vision student unavailable (${
           error instanceof Error ? error.message : "ONNX session creation failed"
@@ -342,6 +345,16 @@ async function loadVisionSession() {
   state.engine.reason = pawReason;
   setEngineBadge();
   return paw;
+}
+
+function visionSize(digits = 2) {
+  const bytes = state.meta?.pawpularity_student?.file_size_bytes;
+  return bytes ? (bytes / 1e6).toFixed(digits) + " MB" : "size unavailable";
+}
+
+function visionDescription() {
+  const student = state.meta?.pawpularity_student;
+  return student ? `${student.architecture} INT8 · ${visionSize()} · ${student.license}` : "INT8 vision model";
 }
 
 function visionAvailable() {
@@ -364,7 +377,7 @@ function setEngineBadge(forcedState, detail) {
     label = "Models unavailable";
     status = "unavailable";
   } else if (state.engine.paw && visionAvailable()) {
-    label = "WASM ONNX Active (3.9 MB)";
+    label = `WASM ONNX Active (${visionSize(1)})`;
     status = "onnx";
   } else if (state.engine.mode === "fallback" || state.engine.pawState === "unavailable") {
     label = "Offline Fallback";
@@ -381,7 +394,7 @@ function setEngineBadge(forcedState, detail) {
       forcedState === "unavailable"
         ? "models unavailable"
         : state.engine.paw && visionAvailable()
-          ? "WASM ONNX active · 3.9 MB int8"
+          ? `WASM ONNX active · ${visionDescription()}`
           : state.engine.mode === "preview"
             ? "Precomputed int8 photo scores · local tabular coefficients"
             : "Offline Fallback · calibrated JS coefficients";
@@ -1645,7 +1658,7 @@ async function ensureVisionForStudio() {
   if (visionAvailable()) {
     return true;
   }
-  setStatus("vision-latency", "Lazy-loading MobileNetV3-Small int8 vision ONNX (3.89 MB)…", "");
+  setStatus("vision-latency", `Loading ${visionDescription()}…`, "");
   await ensureVisionSession();
   return visionAvailable();
 }
@@ -1783,7 +1796,7 @@ function evaluateCandidates() {
   if (latencyNode) {
     const latest = state.studio.candidates[state.studio.candidates.length - 1];
     latencyNode.textContent = latest.usedVisionOnnx
-      ? `Live WASM Vision ONNX ran in ${latest.latencyMs.toFixed(1)} ms (MobileNetV3-Small int8, 224×224).`
+      ? `Live WASM Vision ONNX ran in ${latest.latencyMs.toFixed(1)} ms (${visionDescription()} · 224×224).`
       : `${COMPOSITION_HEURISTIC_LABEL} in use — ONNX runtime unavailable.`;
     latencyNode.dataset.tone = latest.usedVisionOnnx ? "ok" : "error";
   }
@@ -2005,10 +2018,10 @@ async function runDiagnostic() {
     "diagnostic-status",
     candidate
       ? candidate.usedVisionOnnx
-        ? `Diagnostic complete. MobileNetV3-Small int8 vision ONNX scored the photo locally in ${candidate.latencyMs.toFixed(
+        ? `Diagnostic complete. ${visionDescription()} scored the photo locally in ${candidate.latencyMs.toFixed(
             1,
           )} ms.`
-        : `Diagnostic complete. Photo score uses ${COMPOSITION_HEURISTIC_LABEL}; upload a photo to run the 3.89 MB int8 vision CNN.`
+        : `Diagnostic complete. Photo score uses ${COMPOSITION_HEURISTIC_LABEL}; upload a photo to run the ${visionSize()} INT8 vision model.`
       : state.engine.adoption
         ? "Diagnostic complete (tabular-only int8). Add a cover photo to run live vision fusion."
         : "Diagnostic complete using local tabular coefficients.",
@@ -2067,7 +2080,7 @@ function renderDiagnostic({ listing, summary, fused, pawpularity, visualWaitRisk
       pawpularity !== null ? `${pawpularity.toFixed(1)} / 100` : "No photo",
       [
         candidate?.usedVisionOnnx
-          ? `Live inference ${candidate.latencyMs.toFixed(1)} ms · MobileNetV3-Small int8 ONNX (3.89 MB).`
+          ? `Live inference ${candidate.latencyMs.toFixed(1)} ms · ${visionDescription()}.`
           : candidate
             ? "Browser composition fallback over 18 photo features."
             : "Add a photo in the cover picker to run the vision student.",
@@ -2938,8 +2951,8 @@ function renderBenchmarkTable() {
     return;
   }
   const ladder = state.meta.benchmark_ladder ?? {};
-  const base100 = Number(ladder.B0_random_prevalence?.speed4_100d?.prevalence ?? 0.279931) * 100;
-  const base30 = Number(ladder.B0_random_prevalence?.speed3_30d?.prevalence ?? 0.497299) * 100;
+  const base100 = Number(ladder.B0_random_prevalence?.speed4_100d?.prevalence) * 100;
+  const base30 = Number(ladder.B0_random_prevalence?.speed3_30d?.prevalence) * 100;
   head.replaceChildren();
   const row1 = document.createElement("tr");
   row1.className = "benchmark-group-row";
@@ -2997,7 +3010,7 @@ function renderBenchmarkTable() {
         ws100
           ? `${(Number(ws100.model_rate ?? ws100.oldest_animal_age_rate ?? ws100.random_rate) * 100).toFixed(2)}%`
           : key === "B0_random_prevalence"
-            ? `${(Number(ladder.B1_oldest_animal_age?.speed4_100d?.within_shelter?.top_20pct?.random_rate ?? 0.195351) * 100).toFixed(2)}% (random)`
+            ? `${(Number(ladder.B1_oldest_animal_age?.speed4_100d?.within_shelter?.top_20pct?.random_rate) * 100).toFixed(2)}% (random)`
             : "—",
         "Speed==4 WS Top-20% precision",
       ),
@@ -3009,7 +3022,7 @@ function renderBenchmarkTable() {
         ws30
           ? `${(Number(ws30.model_rate ?? ws30.oldest_animal_age_rate ?? ws30.random_rate) * 100).toFixed(2)}%`
           : key === "B0_random_prevalence"
-            ? `${(Number(ladder.B1_oldest_animal_age?.speed3_30d?.within_shelter?.top_20pct?.random_rate ?? 0.459779) * 100).toFixed(2)}% (random)`
+            ? `${(Number(ladder.B1_oldest_animal_age?.speed3_30d?.within_shelter?.top_20pct?.random_rate) * 100).toFixed(2)}% (random)`
             : "—",
         "Speed>=3 WS Top-20% precision",
       ),
@@ -3028,10 +3041,10 @@ function renderCaptureChart() {
   const b5 = ladder.B5_deployed_fusion_int8?.speed4_100d?.within_shelter?.top_20pct ?? {};
   const b6 = ladder.B6_offline_multimodal_teacher?.speed4_100d?.within_shelter?.top_20pct ?? {};
   const bars = [
-    { label: "Random", value: Number(b1.random_rate ?? 0.195351) * 100 },
-    { label: "Oldest first", value: Number(b1.oldest_animal_age_rate ?? 0.271511) * 100 },
-    { label: "Browser fusion", value: Number(b5.model_rate ?? 0.33652) * 100 },
-    { label: "Offline teacher", value: Number(b6.model_rate ?? 0.3703) * 100 },
+    { label: "Random", value: Number(b1.random_rate) * 100 },
+    { label: "Oldest first", value: Number(b1.oldest_animal_age_rate) * 100 },
+    { label: "B5 fusion", value: Number(b5.model_rate) * 100 },
+    { label: "B6 offline", value: Number(b6.model_rate) * 100 },
   ];
   const maxValue = Math.max(...bars.map((bar) => bar.value), 1);
   const axisMax = Math.ceil(maxValue / 5) * 5 + 5;
@@ -3140,9 +3153,11 @@ function renderLeakageProof() {
       "Inflation prevented",
       `+${fixed(proof.leakage_inflation_delta_auc)} AUC`,
     ),
-    summaryItem("Rescuer overlap folds", String(proof.rescuer_overlap_across_folds ?? 0)),
-    summaryItem("Cross-fold pHash pairs", String(proof.phash_cross_fold_le8 ?? 0)),
-    summaryItem("Near-duplicate pairs", String(proof.near_phash_pairs_le8_within_adoption ?? 0)),
+    summaryItem("Rescuers across folds", String(proof.rescuer_overlap)),
+    summaryItem("Adoption leaks", String(proof.adopt_phash_leak)),
+    summaryItem("Pawpularity leaks", String(proof.paw_phash_leak)),
+    summaryItem("Cross-dataset leaks", String(proof.cross_dataset_phash_leak)),
+    summaryItem("Adoption near pairs", String(proof.near_phash_pairs_le8_within_adoption)),
   );
 }
 
@@ -3178,14 +3193,23 @@ function renderDoseResponse() {
   if (!target || !state.meta) {
     return;
   }
-  const dose = state.meta.photo_dose_response ?? {};
+  const demo = state.meta.photo_dose_response;
+  const real = state.meta.real_photo_dose_response;
+  const edits = real.perturbations;
+  const dim = edits.conservative_auto_enhance_on_dim;
   target.replaceChildren(
-    summaryItem("Images measured", String(dose.n_images ?? 14)),
-    summaryItem("Pawpularity noise SD", `${dose.noise_floor_sd_paw ?? 0.118} pts`),
-    summaryItem("Cover tie threshold", `${dose.cover_picker_tie_threshold_paw ?? 1.5} pts`),
-    summaryItem("Blur mean delta", `${dose.blur_mean_delta_paw ?? -1.277} pts`),
-    summaryItem("Enhance on dim photos", `${dose.enh_on_dim_mean_delta_paw ?? -0.512} pts`),
-    summaryItem("Enhance on dim risk", `${dose.enh_on_dim_mean_delta_risk ?? -0.0053}`),
+    summaryItem("Held-out test photos", String(real.n_photos)),
+    summaryItem("Test noise SD", `${real.augmentation_noise_floor_sd_paw} pts`),
+    summaryItem("Test blur Δ", `${edits.gaussian_blur_r2_5.paw_delta.mean} pts`),
+    summaryItem("Test dim edit Δ", `${dim.paw_delta.mean} pts`),
+    summaryItem("Test risk Δ", String(dim.vis_risk_delta.mean)),
+    summaryItem("Test tie estimate", `${real.recommended_cover_picker_tie_threshold_paw} pts`),
+    summaryItem("Synthetic demo photos", String(demo.n_images)),
+    summaryItem("Demo noise SD", `${demo.noise_floor_sd_paw} pts`),
+    summaryItem("Demo blur Δ", `${demo.blur_mean_delta_paw} pts`),
+    summaryItem("Demo dim edit Δ", `${demo.enh_on_dim_mean_delta_paw} pts`),
+    summaryItem("Demo risk Δ", String(demo.enh_on_dim_mean_delta_risk)),
+    summaryItem("Studio tie policy", `${COVER_TIE_THRESHOLD} pts`),
   );
 }
 
@@ -3260,8 +3284,8 @@ function readBudgetInputs() {
     processingFeePct: formNumber("budget-fee", 2.5),
     staffMinutesPerWeek: formNumber("budget-minutes", 30),
     hourlyRateRm: formNumber("budget-hourly", 22),
-    coreTransferMb: 0.672,
-    modelTransferMb: state.meta?.onnx_manifest?.total_onnx_bytes / 1e6 || 3.9,
+    coreTransferMb: 0.5,
+    modelTransferMb: state.meta?.onnx_manifest?.total_onnx_bytes / 1e6,
     studioShare: 0.25,
     cachedReturnShare: formNumber("budget-cached", 60) / 100,
   };

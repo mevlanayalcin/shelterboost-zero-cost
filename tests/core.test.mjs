@@ -5,6 +5,7 @@
  */
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -947,7 +948,7 @@ test("fuseCalibratedRisks applies the metadata fusion params and reports mode", 
   assert.ok(fused.wait100d > 0 && fused.wait100d < 1);
   assert.ok(fused.wait30d > 0 && fused.wait30d < 1);
   assert.ok(fused.wait100d <= fused.wait30d, "P(100d) must never exceed P(30d)");
-  assert.ok(meta.calibrated_fusion.speed4_100d.intercept === 0.072765);
+  assert.ok(meta.calibrated_fusion.speed4_100d.intercept === 0.102526);
 });
 
 test("fuseCalibratedRisks enforces monotonicity P(100d) <= P(30d)", () => {
@@ -1410,7 +1411,7 @@ test("computeBudgetEconomics reports the honest zero-donation downside", () => {
     processingFeePct: 2.5,
     staffMinutesPerWeek: 30,
     hourlyRateRm: 22,
-    modelTransferMb: 3.9,
+    modelTransferMb: 9.292303,
     cachedReturnShare: 0.6,
   });
   assert.equal(econ.revenue.grossGiftRm, 0);
@@ -1431,7 +1432,7 @@ test("computeBudgetEconomics computes fees, labor, hosting caps, and hosted-API 
     processingFeePct: 2.5,
     staffMinutesPerWeek: 30,
     hourlyRateRm: 22,
-    modelTransferMb: 3.9,
+    modelTransferMb: 9.292303,
     cachedReturnShare: 0.6,
   });
   assert.equal(econ.funnel.handoffs, 80);
@@ -1457,21 +1458,21 @@ test("origin budget counts the shell once and only downloads ONNX for uncached S
   const { total_onnx_bytes } = JSON.parse(readText("models/shelterboost_meta.json")).onnx_manifest;
   const options = {
     activeUsers: 1000, cachedReturnShare: 0.6, studioShare: 0.25,
-    coreTransferMb: 0.672, modelTransferMb: total_onnx_bytes / 1e6,
+    coreTransferMb: 0.5, modelTransferMb: total_onnx_bytes / 1e6,
   };
   const transfer = (changes) => computeBudgetEconomics({ ...options, ...changes }).hosting.transferGbPerMonth;
-  assert.equal(transfer(), Number(((400 * 672000 + 100 * total_onnx_bytes) / 1e9).toFixed(4)));
-  assert.equal(transfer({ studioShare: 0 }), 0.2688);
+  assert.equal(transfer(), Number(((400 * 500000 + 100 * total_onnx_bytes) / 1e9).toFixed(4)));
+  assert.equal(transfer({ studioShare: 0 }), 0.2);
   assert.equal(transfer({ cachedReturnShare: 1 }), 0);
   assert.equal(transfer({ cachedReturnShare: 0, studioShare: 1 }),
-    Number((0.672 + total_onnx_bytes / 1e6).toFixed(4)));
+    Number((0.5 + total_onnx_bytes / 1e6).toFixed(4)));
 });
 
 test("computeBudgetEconomics scales transfer caps and clamps nonsense inputs", () => {
   const huge = computeBudgetEconomics({
     activeUsers: 50_000,
     cachedReturnShare: 0,
-    modelTransferMb: 3.9,
+    modelTransferMb: 9.292303,
   });
   assert.ok(huge.hosting.transferGbPerMonth > 100, "large uncached traffic exceeds the 100 GB GitHub Pages cap");
   assert.equal(huge.hosting.withinGitHubPagesAllowance, false);
@@ -1627,5 +1628,66 @@ test("absent or rejected Web Share downloads once and copies the WhatsApp / Inst
     });
     assert.equal(result, "downloaded");
     assert.deepEqual(calls, [["shelterboost-keepsake.png", blob], "For Bella"]);
+  }
+});
+
+test("the two shipped graphs match the selected student, report and decimal size budget", () => {
+  const meta = JSON.parse(readText("models/shelterboost_meta.json"));
+  const report = JSON.parse(readText("../artifacts/deployed_stack_report.json"));
+  const { selected, candidates } = report.selection;
+  const winner = candidates[selected];
+  assert.equal(selected, "convnext_pico");
+  assert.equal(selected, report.candidate);
+  assert.equal(winner.eligible, true);
+  assert.equal(Object.keys(winner.gates).length, 7);
+  assert.ok(Object.values(winner.gates).every(Boolean));
+  assert.deepEqual(meta.onnx_manifest, report.onnx_manifest);
+  const { adoption_int8, vision_int8, total_onnx_bytes } = meta.onnx_manifest;
+  for (const entry of [adoption_int8, vision_int8]) {
+    const bytes = readFileSync(path.join(WEB, "models", entry.file));
+    assert.equal(bytes.length, entry.bytes);
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), entry.sha256);
+  }
+  assert.equal(vision_int8.sha256, winner.sha256);
+  assert.equal(vision_int8.bytes, meta.pawpularity_student.file_size_bytes);
+  assert.equal(adoption_int8.bytes + vision_int8.bytes, total_onnx_bytes);
+  assert.equal(total_onnx_bytes, winner.bytes);
+  assert.ok(total_onnx_bytes < 12_000_000);
+  assert.equal(computeBudgetEconomics().inputs.modelTransferMb, total_onnx_bytes / 1e6);
+});
+
+test("both fusion defaults reproduce the report with and without a photo", () => {
+  const report = JSON.parse(readText("../artifacts/deployed_stack_report.json"));
+  const meta = JSON.parse(readText("models/shelterboost_meta.json"));
+  assert.deepEqual(meta.calibrated_fusion, report.calibrated_fusion_params);
+  assert.deepEqual(meta.benchmark_ladder, report.benchmark_ladder);
+  assert.deepEqual(meta.subgroup_error_analysis, report.subgroup_error_analysis_deployed_fusion);
+  assert.deepEqual(meta.real_photo_dose_response, report.photo_dose_response);
+  assert.deepEqual(meta.leakage_proof, report.leakage_proof);
+  for (const key of ["rescuer_overlap", "adopt_phash_leak", "paw_phash_leak", "cross_dataset_phash_leak"]) {
+    assert.equal(meta.leakage_proof[key], 0);
+  }
+  for (const p of [0.08, 0.32, 0.58]) {
+    for (const risk of [null, 0.19, 0.48, 0.81]) {
+      const args = [p, p + 0.2, risk, risk !== null];
+      assert.deepEqual(fuseCalibratedRisks(...args), fuseCalibratedRisks(...args, report.calibrated_fusion_params));
+    }
+  }
+});
+
+test("the donor previews and both photo experiments belong to the active vision graph", () => {
+  const meta = JSON.parse(readText("models/shelterboost_meta.json"));
+  const report = JSON.parse(readText("../artifacts/deployed_stack_report.json"));
+  const demo = JSON.parse(readText("data/demo_listings.json"));
+  const hash = meta.onnx_manifest.vision_int8.sha256;
+  assert.equal(demo.vision_sha256, hash);
+  assert.equal(meta.pawpularity_student.sha256, hash);
+  assert.equal(report.photo_dose_response.onnx_sha256, hash);
+  assert.equal(report.synthetic_demo_dose_response.onnx_sha256, hash);
+  assert.equal(report.photo_dose_response.n_photos, 200);
+  assert.equal(report.synthetic_demo_dose_response.n_photos, 14);
+  assert.deepEqual(meta.demo_listings, report.demo_listings);
+  for (const listing of demo.listings) {
+    assert.deepEqual(listing.precomputedVision, meta.demo_listings[listing.id]);
   }
 });

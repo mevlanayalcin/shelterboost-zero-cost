@@ -1,5 +1,7 @@
 # Jan 10 Sprint Plan — ShelterBoost Zero-Cost
 
+The dated experiments below are historical. For the current v2.2.0 model and metrics see [Ironwood job 9401](artifacts/deployed_stack_report.json).
+
 Status at Hour-0 freeze (2026-12-22): the static app ships and verifies end to end
 with `bash verify.sh`. Modelling is deliberately paused until Jan 10 to protect the
 zero-cost budget; this file is the contract for what happens when it resumes.

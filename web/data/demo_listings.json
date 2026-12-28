@@ -55,8 +55,8 @@
       },
       "photoFile": "assets/demo/SB-0001.webp",
       "precomputedVision": {
-        "pawpularity": 34.67,
-        "visualWaitRisk": 0.7268
+        "pawpularity": 27.94882583618164,
+        "visualWaitRisk": 0.726739227771759
       },
       "careGoalRm": 45,
       "carePurpose": "Monthly heart check-up & senior diet (demo example)",
@@ -116,8 +116,8 @@
       },
       "photoFile": "assets/demo/SB-0002.webp",
       "precomputedVision": {
-        "pawpularity": 41.04,
-        "visualWaitRisk": 0.4652
+        "pawpularity": 38.44938278198242,
+        "visualWaitRisk": 0.33380669355392456
       },
       "careGoalRm": 20,
       "carePurpose": "Kitten booster & deworming dose (demo example)",
@@ -177,8 +177,8 @@
       },
       "photoFile": "assets/demo/SB-0003.webp",
       "precomputedVision": {
-        "pawpularity": 39.28,
-        "visualWaitRisk": 0.736
+        "pawpularity": 27.344913482666016,
+        "visualWaitRisk": 0.8012726306915283
       },
       "careGoalRm": 65,
       "carePurpose": "Skin treatment & medicated baths (demo example)",
@@ -238,8 +238,8 @@
       },
       "photoFile": "assets/demo/SB-0004.webp",
       "precomputedVision": {
-        "pawpularity": 45.45,
-        "visualWaitRisk": 0.5805
+        "pawpularity": 36.255027770996094,
+        "visualWaitRisk": 0.4733838438987732
       },
       "careGoalRm": 25,
       "carePurpose": "One week of kibble & leash training (demo example)",
@@ -299,8 +299,8 @@
       },
       "photoFile": "assets/demo/SB-0005.webp",
       "precomputedVision": {
-        "pawpularity": 34.98,
-        "visualWaitRisk": 0.4693
+        "pawpularity": 52.85559844970703,
+        "visualWaitRisk": 0.2887081503868103
       },
       "careGoalRm": 55,
       "carePurpose": "Senior dental cleaning & soft food (demo example)",
@@ -360,8 +360,8 @@
       },
       "photoFile": "assets/demo/SB-0006.webp",
       "precomputedVision": {
-        "pawpularity": 42.19,
-        "visualWaitRisk": 0.5892
+        "pawpularity": 44.571014404296875,
+        "visualWaitRisk": 0.2780313193798065
       },
       "careGoalRm": 20,
       "carePurpose": "Tick/flea prevention & adoption prep (demo example)",
@@ -421,8 +421,8 @@
       },
       "photoFile": "assets/demo/SB-0007.webp",
       "precomputedVision": {
-        "pawpularity": 36.04,
-        "visualWaitRisk": 0.6194
+        "pawpularity": 32.4612922668457,
+        "visualWaitRisk": 0.6261173486709595
       },
       "careGoalRm": 80,
       "carePurpose": "Daily senior medication & soft bedding (demo example)",
@@ -482,8 +482,8 @@
       },
       "photoFile": "assets/demo/SB-0008.webp",
       "precomputedVision": {
-        "pawpularity": 41.44,
-        "visualWaitRisk": 0.3775
+        "pawpularity": 40.69825744628906,
+        "visualWaitRisk": 0.36597102880477905
       },
       "careGoalRm": 25,
       "carePurpose": "One week of cat food & litter (demo example)",
@@ -543,8 +543,8 @@
       },
       "photoFile": "assets/demo/SB-0009.webp",
       "precomputedVision": {
-        "pawpularity": 35.97,
-        "visualWaitRisk": 0.4055
+        "pawpularity": 31.74907684326172,
+        "visualWaitRisk": 0.23381176590919495
       },
       "careGoalRm": 45,
       "carePurpose": "Ringworm meds & quiet foster care (demo example)",
@@ -604,8 +604,8 @@
       },
       "photoFile": "assets/demo/SB-0010.webp",
       "precomputedVision": {
-        "pawpularity": 33.62,
-        "visualWaitRisk": 0.5389
+        "pawpularity": 50.24466323852539,
+        "visualWaitRisk": 0.36104047298431396
       },
       "careGoalRm": 25,
       "carePurpose": "Weekend enrichment & kibble supply (demo example)",
@@ -665,8 +665,8 @@
       },
       "photoFile": "assets/demo/SB-0011.webp",
       "precomputedVision": {
-        "pawpularity": 41.0,
-        "visualWaitRisk": 0.5839
+        "pawpularity": 29.763877868652344,
+        "visualWaitRisk": 0.6630815863609314
       },
       "careGoalRm": 35,
       "carePurpose": "Annual health check & nutrition (demo example)",
@@ -726,13 +726,14 @@
       },
       "photoFile": "assets/demo/SB-0012.webp",
       "precomputedVision": {
-        "pawpularity": 39.48,
-        "visualWaitRisk": 0.3073
+        "pawpularity": 30.735816955566406,
+        "visualWaitRisk": 0.5328425765037537
       },
       "careGoalRm": 75,
       "carePurpose": "Renal prescription diet & vet check (demo example)",
       "lastConfirmedDate": "2026-12-27",
       "demoOnly": true
     }
-  ]
+  ],
+  "vision_sha256": "ad1ddc135518f3a180dfa57e05dcdc1d43e1301efa2c05b94af53797c326a935"
 }

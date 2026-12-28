@@ -1,5 +1,7 @@
 # ShelterBoost Zero-Cost | Walkthrough
 
+> **Archived v2.1 transcript.** This text matches the existing recording. The model size and ranking results changed in v2.2.0. See the [submission pack](KAGGLE_SUBMISSION_PACK.md) for the replacement figures and cues to record before February 1.
+
 The 2:33 screen recording uses the English narration below at its original pace. The cue sheet follows the chapter starts. Exact speech timings are in [the captions](../media/walkthrough_v2.srt).
 
 ## 0:00 · Bella’s evening ritual

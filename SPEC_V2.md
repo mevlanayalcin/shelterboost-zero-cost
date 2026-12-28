@@ -1,4 +1,4 @@
-# SPEC_V2 — ShelterBoost Zero-Cost v2.0 (5-Model Council #1 Blueprint)
+# SPEC_V2 — ShelterBoost Zero-Cost v2.2.0
 
 Synthesized unanimously by **GPT-6.3 Astra, Claude Opus 5.6, Claude Fable 5.2, Gemini 4 Carbon, and Gemini 4 Neon** for **Kaggle PetFinder.my — AI Fur Good ($50K cash: #1 Main $20K + Budget Deployment $5K)**.
 
@@ -15,10 +15,10 @@ Synthesized unanimously by **GPT-6.3 Astra, Claude Opus 5.6, Claude Fable 5.2, G
      - `B0` Random: `Speed==4` AUC `0.5000`, PR-AUC `0.2799`, Brier `0.2016`, `ws20 19.54%` | `Speed>=3` AUC `0.5000`, Brier `0.2500`
      - `B1` Oldest-Animal-First (`Age`): `Speed==4` AUC `0.6424`, PR-AUC `0.3679`, Brier `0.1946`, `ws20 27.15%` | `Speed>=3` AUC `0.6046`, Brier `0.2436`
      - `B2` 5-Feature LogReg: `Speed==4` AUC `0.6389`, PR-AUC `0.3641`, Brier `0.1956`, `ws20 26.83%` | `Speed>=3` AUC `0.6111`, Brier `0.2424`
-     - `B3` Shipped Tabular int8 (`6.7 KB`): `Speed==4` AUC `0.7056`, PR-AUC `0.4797`, Brier `0.1808`, `ws20 32.12%` (`+4.97 pp` vs age) | `Speed>=3` AUC `0.6665`, Brier `0.2311`
-     - `B4` Shipped Vision int8 (`3.89 MB` MobileNetV3-Small, photo only): `Speed==4` AUC `0.6590`, PR-AUC `0.4245`, Brier `0.1918`, `ws20 28.81%` (`+1.66 pp` vs age) | `Speed>=3` AUC `0.6263`, Brier `0.2424`; Pawpularity 5-fold CV Spearman `0.3218` (Ridge `0.3447`, Teacher `0.5182` / RMSE `17.184`), int8 parity Spearman `0.9996` (`max_abs_diff 0.186` on `[1,100]` scale / `0.0057` on `[0,1]` risk scale)
-     - `B5` **Shipped Calibrated Fusion (`Tabular int8 + Vision int8`, `3.90 MB` total):** `Speed==4` AUC **`0.7264`**, PR-AUC **`0.5081`**, Brier **`0.1747`**, `ws20` **`33.65%`** (`80/20` fair spotlight `31.95%`, **`+14.12 pp`** `[+11.19, +17.15]` / **`1.72×`** vs random, **`+6.50 pp`** `[+3.29, +10.21]` / **`1.24×`** vs oldest-animal-first; `Top 10%` **`37.11%`**, `1.83×` vs random, `+10.54 pp` vs age; `20+` pet shelters AUC **`0.7711`**, Brier `0.1330`) | `Speed>=3` AUC **`0.6810`**, Brier **`0.2248`**
-     - `B6` Offline Multimodal Teacher (`intake_only` + SigLIP + DINOv2 + SVD64): strict nested QWK **`0.4368`**, `Speed==4` AUC **`0.7756`**, PR-AUC **`0.5651`**, Brier **`0.1620`**, `ws20` **`37.03%`** (`+9.88 pp` vs age) | `Speed>=3` AUC **`0.7242`**, Brier **`0.2122`**
+     - `B3` uses a fold-refitted tabular proxy. At 100 days AUC is `0.7056`, PR-AUC `0.4797`, Brier `0.1808` and WS20 `32.12%`. At 30 days AUC is `0.6665` and Brier `0.2351`.
+     - `B4` uses ConvNeXt-Pico INT8 with a missing-photo prior. At 100 days AUC is `0.7305`, PR-AUC `0.5052`, Brier `0.1749` and WS20 `32.95%`. At 30 days AUC is `0.6865` and Brier `0.2239`. Among the 14,652 listings with photos, the 100-day AUC is `0.7249`. Pawpularity Spearman is `0.4751`. FP32 and INT8 Spearman correlations on 200 photos are `0.9995` for Pawpularity and `0.9991` for wait risk.
+     - `B5` combines the tabular proxy with INT8 vision. At 100 days AUC is `0.7529`, PR-AUC `0.5398`, Brier `0.1682` and WS20 `35.18%` (552/1,569). The expected precision with 80/20 rotation is `32.96%`. At 30 days AUC is `0.7064` and Brier `0.2177`.
+     - `B6` adds text, SigLIP, DINOv2 and student features offline. Nested QWK is `0.4396`. At 100 days AUC is `0.7684`, PR-AUC `0.5574`, Brier `0.1644` and WS20 `37.22%`. At 30 days AUC is `0.7193` and Brier `0.2138`.
      - `B7` Offline Full-Listing Upper Bound (adds mutable-after-listing `Quantity, Fee, VideoAmt, PhotoAmt`): strict nested QWK **`0.4507`**, `Speed==4` AUC **`0.7709`**, `Speed>=3` AUC **`0.7286`**
      - Leakage proof: Naive KFold `0.7679` vs Grouped `RescuerID+pHash` `0.7275` (`+0.0404` AUC inflation prevented; `0` rescuer overlap, `0` cross-fold pHash pairs, `118` near-duplicate pairs `<=8`, `1,460` / `9.74%` blocklist-scrubbed rows).
 7. **Zero false status claims:** Never display "scored by vision ONNX" unless an actual `[1,3,224,224]` image tensor ran through `shelterboost_pawpularity_int8.onnx`! Distinguish `Precomputed int8` vs `Live WASM Vision ONNX` vs `Tabular-Only int8` vs `Offline Fallback`.
@@ -49,12 +49,12 @@ ADD these clean, pure, well-tested exports:
 ### C. `web/index.html`, `web/styles.css`, `web/js/app.js`, `web/sw.js`, `web/api/health/index.html`
 - Maintain all 4 accessible tabs (`tab-queue`, `tab-diagnostic`, `tab-trust`, `tab-costs`) + native `<dialog>` modals (Modern Web Guidance compliant: `overscroll-behavior: contain`, `::backdrop`, `closedby="any"` + pointer light-dismiss fallback, zero `role="dialog"`/`aria-modal` redundancy!).
 - Default **Tab 1 ("Lend Your Spotlight")**:
-  - Emotional hero *"Celebrate your pet. Help another get noticed."* + `RM / USD` toggle + accurate engine badge (`Fast Mode · Precomputed int8` → `WASM ONNX Active (3.90 MB)` once loaded!).
+  - Emotional hero *"Celebrate your pet. Help another get noticed."* + `RM / USD` toggle + accurate engine badge (`Fast Mode · Precomputed int8` → `WASM ONNX Active (9.3 MB)` once loaded!).
   - Above-the-fold **Interactive Keepsake Studio** (drop pet photo or click `"Try Sample Pet Photo"` -> live Canvas preview -> download 1080×1350 or 1080×1080 PNG + Web Share + copy caption -> paired directly with an overlooked shelter pet!).
   - **Spotlight Gallery (Photo Cards)** + switchable **Priority Queue Table (`#queue-table`)** displaying all 12 fictional pets with their real `.webp` portraits, plain empathetic wording, concrete RM care goals, `"Demo campaign · No payment collected"` disclosure, and native `<dialog>` Support Handoff Modal (copyable `SB-` ref code, shelter-owned handoff preview, **Download `.ics` Monthly Reminder**, honest confirmation copy!).
 - **Tab 2 ("Shelter Studio & Photo Coach")**:
   - Human-readable searchable Breed + Color swatch + State intake form (zero raw integer typing!).
-  - **Multi-Photo Cover Picker (1–3 photos)** + `"Load Sample Dim Intake Photo"` button → lazy-loads `shelterboost_pawpularity_int8.onnx` (`3.89 MB`) on demand → shows live WASM latency in ms + **1-Click Conservative Auto-Enhance** with honest Before vs After ONNX re-score (displaying positive, neutral, or negative delta + `1.5`-pt noise-floor indicator + Download Enhanced Copy!) + 64-bit DCT pHash duplicate guard!
+  - **Multi-Photo Cover Picker (1–3 photos)** + `"Load Sample Dim Intake Photo"` button → lazy-loads `shelterboost_pawpularity_int8.onnx` (`9.29 MB`) on demand → shows live WASM latency in ms + **1-Click Conservative Auto-Enhance** with honest Before vs After ONNX re-score (displaying positive, neutral, or negative delta + `1.5`-point tie policy + Download Enhanced Copy!) + 64-bit DCT pHash duplicate guard!
   - **Batch CSV Triage & Campaign Publisher:** Drop CSV or `"Load 20-Pet Sample Shelter CSV"` → scores locally in `<2s` → Fair Spotlight (`80/20`) board with staff overrides → exports Sponsor Card PNG, `#card=` Preview Link, `<iframe>` Embed Snippet, and formula-safe CSV/JSON!
 - **Tab 3 ("Verification & Bank Reconciliation")**:
   - **Local Bank-Statement CSV Reconciler** (with `"Load Sample Bank CSV"` button) matching `SB-` reference codes strictly on-device -> displays Shelter-Confirmed Totals vs Unconfirmed Clicks + exports aggregate-only JSON (zero donor PII!).
@@ -62,7 +62,7 @@ ADD these clean, pure, well-tested exports:
   - **Policy & Duplicate Audit Harness** (keeping `#simulate-duplicate`, `#simulate-bot`, `#simulate-human`, `#reset-ledger`, `#trust-table` cleanly labeled as a verification harness!).
 - **Tab 4 ("Science, Costs & Pilot")**:
   - Dynamically rendered **Dual-Target Benchmark Table** from `state.meta.benchmark_ladder` (separate `Speed == 4 (>100d)` and `Speed >= 3 (>30d)` columns — ZERO mixed AUC!).
-  - Clean inline **SVG Bar Chart** (axis starting at 0) for 507-shelter within-shelter Top-20% capture (`19.5%` Random vs `27.2%` Oldest-Animal Age vs `33.7%` Shipped Fusion int8 vs `37.0%` Offline Teacher).
+  - The SVG chart starts at zero. Within 507 rescuer groups, precision at the top 20% is `19.54%` for random selection, `27.15%` by age, `35.18%` for B5 and `37.22%` for B6.
   - Leakage Proof summary (`Naive 0.7679` vs `Grouped 0.7275` -> `+0.0404` inflation prevented) + Subgroup Error Analysis + Photo Dose-Response summary.
   - Honest **Budget Deployment Economics Calculator** with 4 scenario buttons (`Zero-Donation`, `Conservative`, `Base`, `Optimistic`), cold-load transfer breakdown, hosting caps, payment rail fees, and optional labor minutes.
   - One dedicated, crisp **Limitations & Live Pilot Outreach** section + links to Kaggle Notebook, GitHub repo, and `assets/ATTRIBUTION.md`.

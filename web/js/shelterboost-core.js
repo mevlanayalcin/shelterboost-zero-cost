@@ -1107,7 +1107,7 @@ export function computeCostModel(activeUsers = 1000, avgDonationUsd = 18, conver
 
 /**
  * Convert an RGBA pixel buffer (width x height) to a float32 NCHW tensor
- * [1, 3, size, size] scaled to [0, 1] RGB for the MobileNetV3-Small ONNX student.
+ * [1, 3, size, size] scaled to [0, 1] RGB for the ConvNeXt-Pico ONNX student.
  *
  * @param {Uint8ClampedArray|Uint8Array|number[]} rgba
  * @param {number} width
@@ -1268,17 +1268,17 @@ function resolveCode(value, catalog, fallback = 0) {
 /* -------------------------------------------------------------------------- */
 
 const FUSION_100D_DEFAULTS = Object.freeze({
-  intercept: 0.072765,
-  w_logit_tab: 0.625626,
-  w_logit_vis: 0.409514,
-  w_photo_missing: 0.464057,
+  intercept: 0.102526,
+  w_logit_tab: 0.464312,
+  w_logit_vis: 0.682802,
+  w_photo_missing: 0.416403,
 });
 
 const FUSION_30D_DEFAULTS = Object.freeze({
-  intercept: -0.004967,
-  w_logit_tab: 0.589958,
-  w_logit_vis: 0.371433,
-  w_photo_missing: 0.427204,
+  intercept: 0.654045,
+  w_logit_tab: 0.387409,
+  w_logit_vis: 0.549092,
+  w_photo_missing: -0.022729,
 });
 
 function logit(probability) {
@@ -2166,9 +2166,9 @@ const BUDGET_DEFAULTS = Object.freeze({
   processingFeePct: 2.5,
   staffMinutesPerWeek: 30,
   hourlyRateRm: 22,
-  modelTransferMb: 3.9,
-  coreTransferMb: 0,
-  studioShare: 1,
+  modelTransferMb: 9.292303,
+  coreTransferMb: 0.5,
+  studioShare: 0.25,
   cachedReturnShare: 0.6,
 });
 
@@ -2187,9 +2187,9 @@ export function computeBudgetEconomics(inputs = {}) {
   const processingFeePct = Math.max(0, numeric(cfg.processingFeePct, 0));
   const staffMinutesPerWeek = Math.max(0, numeric(cfg.staffMinutesPerWeek, 0));
   const hourlyRateRm = Math.max(0, numeric(cfg.hourlyRateRm, 0));
-  const modelTransferMb = Math.max(0, numeric(cfg.modelTransferMb, 3.9));
-  const coreTransferMb = Math.max(0, numeric(cfg.coreTransferMb, 0));
-  const studioShare = clamp01(numeric(cfg.studioShare, 1));
+  const modelTransferMb = Math.max(0, numeric(cfg.modelTransferMb, BUDGET_DEFAULTS.modelTransferMb));
+  const coreTransferMb = Math.max(0, numeric(cfg.coreTransferMb, BUDGET_DEFAULTS.coreTransferMb));
+  const studioShare = clamp01(numeric(cfg.studioShare, BUDGET_DEFAULTS.studioShare));
   const cachedReturnShare = clamp01(numeric(cfg.cachedReturnShare, 0));
 
   const handoffs = round(activeUsers * handoffRate, 2);

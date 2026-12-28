@@ -31,7 +31,7 @@ if str(SRC) not in sys.path:
 
 import shelterboost_pipeline as sb  # noqa: E402
 
-ONNX_SIZE_CEILING = 15 * 1024 * 1024
+ONNX_SIZE_CEILING = 12_000_000  # Both deployed graphs, decimal MB.
 
 
 # --------------------------------------------------------------------------- #

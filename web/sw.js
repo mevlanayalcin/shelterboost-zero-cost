@@ -7,16 +7,15 @@
  */
 
 const CACHE_PREFIX = "shelterboost-zero-cost-";
-const CACHE_NAME = CACHE_PREFIX + "v3";
+const CACHE_NAME = CACHE_PREFIX + "v4";
 const SHELL_ASSETS = [
   "./",
-  "./styles.css?v=3",
-  "./js/app.js?v=3",
-  "./js/shelterboost-core.js?v=3",
-  "./js/keepsake-canvas.js?v=3",
-  "./data/demo_listings.json",
-  "./models/shelterboost_meta.json",
-  "./assets/demo/sample_personal_pet.webp",
+  "./styles.css?v=4",
+  "./js/app.js?v=4",
+  "./js/shelterboost-core.js?v=4",
+  "./js/keepsake-canvas.js?v=4",
+  "./data/demo_listings.json?v=4",
+  "./models/shelterboost_meta.json?v=4",
 ];
 
 self.addEventListener("install", (event) => {
@@ -26,7 +25,7 @@ self.addEventListener("install", (event) => {
       .then((cache) =>
         Promise.all(
           SHELL_ASSETS.map((asset) =>
-            cache.add(new Request(asset, { cache: "force-cache" })).catch(() => undefined),
+            cache.add(new Request(asset, { cache: "no-cache" })).catch(() => undefined),
           ),
         ),
       )
