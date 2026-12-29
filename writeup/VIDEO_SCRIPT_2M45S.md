@@ -1,7 +1,5 @@
 # ShelterBoost Zero-Cost | Walkthrough
 
-> **Archived v2.1 transcript.** This text matches the existing recording. The model size and ranking results changed in v2.2.0. See the [submission pack](KAGGLE_SUBMISSION_PACK.md) for the replacement figures and cues to record before February 1.
-
 The 2:33 screen recording uses the English narration below at its original pace. The cue sheet follows the chapter starts. Exact speech timings are in [the captions](../media/walkthrough_v2.srt).
 
 ## 0:00 · Bella’s evening ritual
@@ -24,9 +22,9 @@ Here’s what a supporter sees. A specific care goal, a reference for the shelte
 
 ## 0:50 · Choose a cover photo
 
-*Open Shelter Studio and select Try Dim Intake Photo. Let the 3.89 MB vision model run. Show the actual WASM timing for this device.*
+*Open Shelter Studio and select Try Dim Intake Photo. Let the 9.29 MB ConvNeXt-Pico vision model run. Show the actual WASM timing for this device.*
 
-Now imagine you’re the volunteer choosing tomorrow’s cover photo. This intake shot is a little dark. One click loads the vision model on demand. All three point eight nine megabytes run right here in the browser, using WebAssembly. You can see how long the score took.
+Now imagine you’re the volunteer choosing tomorrow’s cover photo. This intake shot is a little dark. One click loads the vision model on demand. All nine point two nine megabytes run right here in the browser, using WebAssembly. You can see how long the score took.
 
 ## 1:09 · Compare the edit
 
@@ -48,9 +46,9 @@ And how do we know what reached the shelter? Here’s a sample bank statement. W
 
 ## 1:50 · Test the ranking
 
-*Show the eight benchmark rows, then the chart for 507 rescuer groups. For the 100-day outcome, the browser approach selected 33.65% long-stay cases against 27.15% by age, a difference of 6.50 percentage points.*
+*Show the eight benchmark rows, then the chart for 507 rescuer groups. For the 100-day outcome, the browser approach selected 35.18% long-stay cases against 27.15% by age, a difference of 8.03 percentage points.*
 
-How well does the ranking work? We kept each rescuer and near duplicate photos together when we split the data. Now look at the chart. Across five hundred and seven shelter groups, we picked the top fifth of listings in each group. Of those picks, thirty three point six five percent had no adoption recorded by a hundred days. That’s six and a half percentage points above choosing the oldest animals first.
+How well does the ranking work? We kept each rescuer and near duplicate photos together when we split the data. Now look at the chart. Across five hundred and seven shelter groups, we picked the top fifth of listings in each group. Of those picks, thirty five point one eight percent had no adoption recorded by a hundred days. That’s eight point zero three percentage points above choosing the oldest animals first.
 
 ## 2:19.5 · Count the costs and test the idea
 

@@ -44,15 +44,15 @@ B5 uses a fold-refitted tabular proxy and INT8 vision. Describe these as histori
 
 ## YouTube
 
-**Hold the upload until the video is refreshed.** The [2:33 walkthrough](../media/shelterboost_walkthrough_v2.mp4), [timed English captions](../media/walkthrough_v2.srt) and [recording script](VIDEO_SCRIPT_2M45S.md) still use **v2.1** figures. Before the February 1 submission, record the updated Studio and Science screens, replace the voiceover, then retime the captions and chapters.
+The [2:33 walkthrough](../media/shelterboost_walkthrough_v2.mp4), [timed English captions](../media/walkthrough_v2.srt) and [recording script](VIDEO_SCRIPT_2M45S.md) are refreshed and synchronized to **v2.2.0** (live Chrome recording of the v2.2.0 app + Cartesia Sonic 3.6 Bronwen 1.0× narration, `153.00s`, `1920×1080`, `30 fps`, `4,590` frames, `42` synchronized SRT cues).
 
-| Existing cue | v2.1 narration | v2.2.0 replacement |
-|---|---|---|
-| 00:59–01:05 · 17 | 3.89 MB | Shelter Studio downloads the 9.29 MB model when I need it. |
-| 02:05–02:13 · 36–37 | 33.65% | Of those picks, 35.18% had no adoption recorded by day 100. |
-| 02:13–02:18 · 38 | 6.50 percentage points | That’s 8.03 percentage points above choosing the oldest animals first. |
+| Refreshed cue | v2.2.0 narration & on-screen figures |
+|---|---|
+| 00:59–01:05 · 17 | All 9.29 MB run right here in the browser, using WebAssembly. |
+| 02:06–02:13 · 36–37 | Of those picks, 35.18% had no adoption recorded by 100 days (`552 of 1,569 slots`). |
+| 02:13–02:19 · 38 | That’s 8.03 percentage points above choosing the oldest animals first. |
 
-Use [the cover image](../media/cover_1600x800.png) for the Kaggle Writeup. The description below is for the revised recording.
+Use [the cover image](../media/cover_1600x800.png) for the Kaggle Writeup. The description below matches the v2.2.0 recording.
 
 **Video title**
 

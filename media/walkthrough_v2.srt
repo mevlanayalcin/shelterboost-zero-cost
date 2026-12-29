@@ -61,26 +61,26 @@ contains only that reference.
 No money changes hands.
 
 14
-00:00:50,120 --> 00:00:54,409
+00:00:50,120 --> 00:00:54,405
 Now imagine you’re the volunteer
 choosing tomorrow’s cover photo.
 
 15
-00:00:54,434 --> 00:00:56,590
+00:00:54,430 --> 00:00:57,050
 This intake shot is a little dark.
 
 16
-00:00:56,773 --> 00:00:59,630
+00:00:57,075 --> 00:00:59,790
 One click loads
 the vision model on demand.
 
 17
-00:00:59,938 --> 00:01:05,310
-All 3.89 MB run right here
+00:01:00,218 --> 00:01:05,470
+All 9.29 MB run right here
 in the browser, using WebAssembly.
 
 18
-00:01:05,674 --> 00:01:07,731
+00:01:05,876 --> 00:01:07,934
 You can see how long the score took.
 
 19
@@ -138,39 +138,39 @@ The shelter can export totals without
 sharing donor names or account numbers.
 
 31
-00:01:50,119 --> 00:01:52,057
+00:01:50,129 --> 00:01:51,950
 How well does the ranking work?
 
 32
-00:01:52,082 --> 00:01:57,230
+00:01:52,134 --> 00:01:57,070
 We kept each rescuer and near-duplicate
 photos together when we split the data.
 
 33
-00:01:57,639 --> 00:01:58,974
+00:01:57,436 --> 00:01:58,990
 Now look at the chart.
 
 34
-00:01:59,000 --> 00:02:01,928
+00:01:59,349 --> 00:02:01,936
 Across 507 shelter groups,
 
 35
-00:02:01,953 --> 00:02:05,390
+00:02:01,961 --> 00:02:05,870
 we picked the top fifth
 of listings in each group.
 
 36
-00:02:05,609 --> 00:02:09,322
-Of those picks, 33.65%
+00:02:06,109 --> 00:02:10,107
+Of those picks, 35.18%
 
 37
-00:02:09,347 --> 00:02:12,868
+00:02:10,132 --> 00:02:13,287
 had no adoption recorded
 by 100 days.
 
 38
-00:02:12,893 --> 00:02:18,110
-That’s 6.50 percentage points
+00:02:13,312 --> 00:02:19,230
+That’s 8.03 percentage points
 above choosing the oldest animals first.
 
 39
