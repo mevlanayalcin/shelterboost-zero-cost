@@ -99,4 +99,4 @@ Steps 1–3 above were completed ahead of schedule at `$0.00` cost on the shared
   - `full_offline_multimodal`: strict nested OOF QWK **`0.4507`**.
 - **Unlocked Browser Vision ONNX (`artifacts/vision_student_report.json`):**
   - Ironwood Pawpularity Teacher: `RMSE 17.1841`, `Spearman 0.5182` (up from `0.0297`).
-  - Distilled `MobileNetV3-Small` (BSD-3-Clause) dual-head browser student (`web/models/shelterboost_pawpularity_int8.onnx`, **`3.89 MB`**, `< 15 MB` cap): 5-fold CV **`Spearman 0.3218`** (MLP, `RMSE 19.108`; Ridge `0.3447`, `RMSE 18.938`, clears `>= 0.25`), photo-only visual wait-risk `ROC-AUC 0.6422`, int8 parity **`Spearman 0.9996`** (`max_abs_diff 0.186`), `pawpularity_onnx_enabled: true`.
+  - Historical superseded student, not the deployed model: distilled `MobileNetV3-Small` (BSD-3-Clause) dual-head browser student (`web/models/shelterboost_pawpularity_int8.onnx`, **`3.89 MB`**, `< 15 MB` cap): 5-fold CV **`Spearman 0.3218`** (MLP, `RMSE 19.108`; Ridge `0.3447`, `RMSE 18.938`, clears `>= 0.25`), photo-only visual wait-risk `ROC-AUC 0.6422`, int8 parity **`Spearman 0.9996`** (`max_abs_diff 0.186`), `pawpularity_onnx_enabled: true`.

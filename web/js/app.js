@@ -42,17 +42,17 @@ import {
   resolvePawpularitySource,
   rgbaToNchwFloat32,
   summariseAdoptionPrediction,
-} from "./shelterboost-core.js?v=4";
+} from "./shelterboost-core.js?v=5";
 
 import {
   applyConservativeAutoEnhance,
   renderKeepsakeCard,
   renderShelterSponsorCard,
   shareOrSaveKeepsake,
-} from "./keepsake-canvas.js?v=4";
+} from "./keepsake-canvas.js?v=5";
 
-const META_URL = "models/shelterboost_meta.json?v=4";
-const DEMO_URL = "data/demo_listings.json?v=4";
+const META_URL = "models/shelterboost_meta.json?v=5";
+const DEMO_URL = "data/demo_listings.json?v=5";
 const ORT_CDN_ROOT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
 const PAW_ONNX_NAME = "shelterboost_pawpularity_int8.onnx";
 const SAMPLE_PET_URL = "assets/demo/sample_personal_pet.webp";
@@ -245,7 +245,7 @@ function ensureEngine() {
 
 async function initEngine() {
   await dataReady;
-  if (!globalThis.ort && navigator.onLine !== false) {
+  if (!globalThis.ort) {
     await new Promise((resolve) => {
       const script = document.createElement("script");
       script.src = ORT_CDN_ROOT + "ort.wasm.min.js";
@@ -912,6 +912,8 @@ function setQueueView(view) {
   }
 }
 
+let supportReturnFocus = null;
+
 function bindSupportDialog() {
   const dialog = document.getElementById("support-dialog");
   if (!dialog) {
@@ -919,6 +921,18 @@ function bindSupportDialog() {
   }
   const close = document.getElementById("support-close");
   close?.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => {
+    if (supportReturnFocus?.isConnected) {
+      supportReturnFocus.focus({ preventScroll: true });
+    }
+    supportReturnFocus = null;
+  });
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && dialog.open) {
+      event.preventDefault();
+      dialog.close();
+    }
+  });
   // Modern Web Guidance light-dismiss fallback for browsers without closedby support.
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) {
@@ -983,6 +997,7 @@ function openSupportDialog(scoredRow) {
   if (!dialog) {
     return;
   }
+  supportReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   state.selectedSupport = scoredRow.listing;
   state.supportClicks += 1;
   renderSupportDialog(scoredRow.listing);
@@ -994,6 +1009,7 @@ function openSupportDialog(scoredRow) {
   } else {
     dialog.setAttribute("open", "");
   }
+  document.getElementById("support-close")?.focus({ preventScroll: true });
 }
 
 function renderSupportDialog(pet) {
@@ -2176,13 +2192,17 @@ function sampleShelterCsv() {
 
 function sampleBankCsv() {
   return [
-    "date,reference,amount_rm,description,donor_name,account_no",
-    "2026-01-02,SB-0001-SPOT,45.00,Demo transfer one,Demo Donor One,111100001111",
-    "2026-01-03,SB-0001-SPOT,20.00,Demo transfer two,Demo Donor Two,222200002222",
-    "2026-01-04,SB-0003-CARE,RM 65.00,Demo transfer three,Demo Donor Three,333300003333",
-    "2026-01-05,SB-0007-SPOT,40.00,Demo transfer four,Demo Donor Four,444400004444",
-    "2026-01-06,UNRELATED-REF,15.00,Unknown transfer,Demo Donor Five,555500005555",
-    "2026-01-07,SB-0012-CARE,37.50,Demo transfer six,Demo Donor Six,666600006666",
+    "\uFEFFAccount Name,,,ShelterBoost Demo Rescue",
+    "Account Number,,,000000000000",
+    "Statement Period,,,01 Jan 2026 - 31 Jan 2026",
+    "Transaction Date,Transaction Description,Debit (RM),Credit (RM),Balance (RM)",
+    '02/01/2026,DUITNOW SB-0001-SPOT DEMO DONOR ONE,,RM 45.00,"1,045.00"',
+    '03/01/2026,DUITNOW SB-0001-SPOT DEMO DONOR TWO,,+RM 20.00,"1,065.00"',
+    '04/01/2026,SB-0003-CARE DEMO DONOR THREE,,65.00 CR,"1,130.00"',
+    '05/01/2026,SB-0007-SPOT DEMO DONOR FOUR,,MYR 40.00,"1,170.00"',
+    '06/01/2026,UNRELATED-REF,,15.00,"1,185.00"',
+    '07/01/2026,SB-0012-CARE DEMO DONOR SIX,,37.50,"1,222.50"',
+    '08/01/2026,SB-0001-SPOT SUPPLIES,12.50,,"1,210.00"',
   ].join("\n");
 }
 
@@ -2677,6 +2697,14 @@ function runBankReconcile(csvText) {
   const result = reconcileBankStatementCsv(csvText, state.listings);
   state.bank.result = result;
   renderBank();
+  if (result.rows.length === 0) {
+    setStatus(
+      "bank-status",
+      "No recognizable bank transactions found. Check for a date, reference or description column plus an amount, credit, deposit, or money-in column.",
+      "error",
+    );
+    return;
+  }
   setStatus(
     "bank-status",
     `Reconciled ${result.rows.length} statement rows locally · ${result.confirmedCount} confirmed receipts (${formatMoney(

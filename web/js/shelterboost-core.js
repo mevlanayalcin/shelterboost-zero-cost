@@ -1464,8 +1464,7 @@ export function formatRiskPlainLanguage(prob100) {
 /* CSV triage + formula-safe export                                           */
 /* -------------------------------------------------------------------------- */
 
-function parseCsvMatrix(csvText) {
-  const text = String(csvText ?? "").replace(/^\uFEFF/, "");
+function parseCsvMatrixWithDelimiter(text, delimiter) {
   const rows = [];
   let row = [];
   let field = "";
@@ -1487,7 +1486,7 @@ function parseCsvMatrix(csvText) {
     }
     if (char === '"') {
       inQuotes = true;
-    } else if (char === ",") {
+    } else if (char === delimiter) {
       row.push(field);
       field = "";
     } else if (char === "\n" || char === "\r") {
@@ -1505,6 +1504,40 @@ function parseCsvMatrix(csvText) {
   row.push(field);
   rows.push(row);
   return rows.filter((cells) => cells.some((cell) => cell.trim().length > 0));
+}
+
+function csvDelimiterScore(matrix) {
+  let score = 0;
+  const widths = new Map();
+  for (const row of matrix) {
+    if (row.length > 1) {
+      score += row.length + 2;
+      widths.set(row.length, (widths.get(row.length) ?? 0) + 1);
+    }
+  }
+  if (widths.size === 0) {
+    return 0;
+  }
+  const [modeWidth, modeCount] = [...widths.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
+  return score + modeCount * 8 + modeWidth;
+}
+
+function parseCsvMatrix(csvText) {
+  const text = String(csvText ?? "").replace(/^\uFEFF/, "");
+  if (text.trim().length === 0) {
+    return [];
+  }
+  let bestRows = [];
+  let bestScore = -1;
+  for (const delimiter of [",", ";", "\t", "|"]) {
+    const rows = parseCsvMatrixWithDelimiter(text, delimiter);
+    const score = csvDelimiterScore(rows);
+    if (score > bestScore) {
+      bestRows = rows;
+      bestScore = score;
+    }
+  }
+  return bestRows;
 }
 
 const SPECIES_CODES = Object.freeze({ dog: 1, dogs: 1, puppy: 1, cat: 2, cats: 2, kitten: 2, rabbit: 3, bird: 4 });
@@ -1555,6 +1588,29 @@ function resolveHeaderMap(headerRow) {
   return indexByKey;
 }
 
+function shelterHeaderScore(headerRow) {
+  const headerMap = resolveHeaderMap(headerRow);
+  const coreKeys = ["Type", "Age", "Breed1", "Color1", "State"];
+  const coreCount = coreKeys.filter((key) => headerMap[key] !== undefined).length;
+  if (headerMap.Type === undefined || headerMap.Age === undefined || coreCount < 3) {
+    return 0;
+  }
+  return Object.keys(headerMap).length + coreCount * 3 + (headerMap.id !== undefined ? 1 : 0);
+}
+
+function findShelterHeaderIndex(matrix) {
+  let bestIndex = -1;
+  let bestScore = 0;
+  for (let index = 0; index < Math.min(matrix.length, 25); index += 1) {
+    const score = shelterHeaderScore(matrix[index]);
+    if (score > bestScore) {
+      bestIndex = index;
+      bestScore = score;
+    }
+  }
+  return bestIndex;
+}
+
 const YES_NO_MAP = Object.freeze({ yes: 1, y: 1, true: 1, no: 2, n: 2, false: 2, unknown: 3 });
 const HEALTH_CODES = new Map([
   ["healthy", 1],
@@ -1584,11 +1640,16 @@ export function parseShelterCsv(csvText) {
   if (matrix.length === 0) {
     return { rows: [], warnings: [] };
   }
-  const header = matrix[0];
+  const detectedHeaderIndex = findShelterHeaderIndex(matrix);
+  if (detectedHeaderIndex < 0 && Object.keys(resolveHeaderMap(matrix[0])).length === 0) {
+    return { rows: [], warnings: [] };
+  }
+  const headerIndex = detectedHeaderIndex >= 0 ? detectedHeaderIndex : 0;
+  const header = matrix[headerIndex];
   const headerMap = resolveHeaderMap(header);
   const warnings = [];
   const rows = [];
-  for (let r = 1; r < matrix.length; r += 1) {
+  for (let r = headerIndex + 1; r < matrix.length; r += 1) {
     const cells = matrix[r];
     const rowNumber = r + 1;
     const cell = (key) => {
@@ -1686,7 +1747,7 @@ export function extractFeaturesFromCsvRow(row, meta) {
   return extractFeaturesFromListing(listing, meta);
 }
 
-const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+const FORMULA_PREFIX = /^\s*[=+\-@\t\r]/;
 
 function neutralizeCsvValue(value) {
   if (value === null || value === undefined) {
@@ -1743,18 +1804,253 @@ export function exportSafeCsv(rows, columns) {
 
 const SB_REFERENCE = /SB-(\d+)-([A-Z0-9]+)/i;
 
+function normalizeBankHeader(value) {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const BANK_DIRECTION_LABELS = Object.freeze([
+  "transaction type",
+  "txn type",
+  "type",
+  "direction",
+  "dr cr",
+  "cr dr",
+  "d c",
+  "c d",
+  "debit credit",
+  "credit debit",
+  "debit or credit",
+]);
+const BANK_CREDIT_TOKENS = /\b(credits?|deposits?|money in|paid in|inflow|cr|crd)\b/;
+const BANK_DEBIT_TOKENS = /\b(debits?|withdrawals?|money out|paid out|outflow|dr|dbt)\b/;
+
+function isBankDirectionLabel(label) {
+  if (BANK_DIRECTION_LABELS.includes(label)) {
+    return true;
+  }
+  if (/\bcard\b/.test(label)) {
+    return false;
+  }
+  return (
+    (/\b(dr|cr|debit|credit)\b/.test(label) && /\b(direction|indicator|type)\b/.test(label)) ||
+    /\b(transaction|txn|trans) type\b/.test(label)
+  );
+}
+
+function isBankCreditLabel(label) {
+  if (isBankDirectionLabel(label) || BANK_DEBIT_TOKENS.test(label) || /\b(card|balance|limit)\b/.test(label)) {
+    return false;
+  }
+  return BANK_CREDIT_TOKENS.test(label);
+}
+
+function isBankDebitLabel(label) {
+  if (isBankDirectionLabel(label) || /\b(balance|card|limit)\b/.test(label)) {
+    return false;
+  }
+  return BANK_DEBIT_TOKENS.test(label);
+}
+
+function isBankGenericAmountLabel(label) {
+  if (
+    isBankDirectionLabel(label) ||
+    isBankCreditLabel(label) ||
+    isBankDebitLabel(label) ||
+    /\b(date|balance|fee|charge|total|opening|closing)\b/.test(label)
+  ) {
+    return false;
+  }
+  return (
+    ["amount", "value", "rm", "myr"].includes(label) ||
+    /\bamount\b/.test(label) ||
+    /\bringgit\b/.test(label) ||
+    /(?:^|\s)(?:rm|myr)(?:\s|$)/.test(label)
+  );
+}
+
+function isBankDateLabel(label) {
+  return /\bdate\b/.test(label);
+}
+
+function isBankReferenceLabel(label) {
+  if (
+    label.length === 0 ||
+    isBankDirectionLabel(label) ||
+    isBankCreditLabel(label) ||
+    isBankDebitLabel(label) ||
+    isBankGenericAmountLabel(label) ||
+    isBankDateLabel(label) ||
+    /\b(account|name|balance|amount|type)\b/.test(label)
+  ) {
+    return false;
+  }
+  return (
+    label === "transaction" ||
+    /\b(reference|ref|memo|description|note|notes|remark|remarks|narrative|particular|particulars|detail|details|e2e|end to end)\b/.test(label)
+  );
+}
+
+function analyzeBankHeaderRow(headerRow) {
+  const normalizedHeader = headerRow.map(normalizeBankHeader);
+  const findColumn = (predicate) => normalizedHeader.findIndex((label) => predicate(label));
+  const directionIndices = normalizedHeader
+    .map((label, index) => (isBankDirectionLabel(label) ? index : -1))
+    .filter((index) => index >= 0);
+  const directionIndex = directionIndices[0] ?? -1;
+  const creditIndex = findColumn(isBankCreditLabel);
+  const debitIndex = findColumn(isBankDebitLabel);
+  const genericAmountIndex = findColumn(isBankGenericAmountLabel);
+  const amountIndex = creditIndex >= 0 ? creditIndex : genericAmountIndex >= 0 ? genericAmountIndex : debitIndex;
+  const amountKind = creditIndex >= 0 ? "credit" : genericAmountIndex >= 0 ? "generic" : debitIndex >= 0 ? "debit" : null;
+  const referenceIndices = normalizedHeader
+    .map((label, index) => (isBankReferenceLabel(label) ? index : -1))
+    .filter((index) => index >= 0);
+  const dateIndex = findColumn(isBankDateLabel);
+  let score = 0;
+  if (amountKind === "credit") score += 5;
+  if (amountKind === "generic") score += 4;
+  if (amountKind === "debit") score += 3;
+  if (referenceIndices.length > 0) score += 4;
+  if (dateIndex >= 0) score += 1;
+  if (creditIndex >= 0 && debitIndex >= 0) score += 2;
+  if (directionIndices.length > 0) score += 1;
+  return {
+    normalizedHeader,
+    directionIndex,
+    directionIndices,
+    creditIndex,
+    debitIndex,
+    genericAmountIndex,
+    amountIndex,
+    amountKind,
+    referenceIndices,
+    dateIndex,
+    valid: amountIndex >= 0 && referenceIndices.length > 0,
+    score,
+  };
+}
+
+function findBankHeader(matrix) {
+  let best = null;
+  for (let index = 0; index < Math.min(matrix.length, 50); index += 1) {
+    const roles = analyzeBankHeaderRow(matrix[index]);
+    if (roles.valid && (!best || roles.score > best.roles.score)) {
+      best = { index, roles };
+    }
+  }
+  return best;
+}
+
+function isValidRmNumericText(text) {
+  if (/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) {
+    return true;
+  }
+  return [",", " ", "'", "’"].some((separator) => {
+    if (!text.includes(separator)) {
+      return false;
+    }
+    const escaped = separator.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+    return new RegExp(`^\\d{1,3}(?:${escaped}\\d{3})+(?:\\.\\d*)?$`).test(text);
+  });
+}
+
 function parseRmAmount(raw) {
   if (raw === null || raw === undefined) {
-    return Number.NaN;
+    return { value: Number.NaN, debit: false, credit: false, blank: true };
   }
-  const cleaned = String(raw)
-    .replace(/RM/gi, "")
-    .replace(/[,\s]/g, "")
-    .trim();
-  if (cleaned === "") {
-    return Number.NaN;
+  let text = String(raw).replace(/\uFEFF/g, "").replace(/\u00a0/g, " ").trim();
+  const blank = text.length === 0 || /^[-–—]$/.test(text);
+  if (blank) {
+    return { value: Number.NaN, debit: false, credit: false, blank: true };
   }
-  return Number(cleaned);
+  let debit = false;
+  let credit = false;
+  let negative = false;
+
+  const suffix = text.match(/\s*(cr|dr)\.?$/i);
+  if (suffix) {
+    credit = suffix[1].toLowerCase() === "cr";
+    debit = suffix[1].toLowerCase() === "dr";
+    text = text.slice(0, suffix.index).trim();
+  }
+  const prefix = text.match(/^(cr|dr)\.?\s*/i);
+  if (prefix) {
+    credit = credit || prefix[1].toLowerCase() === "cr";
+    debit = debit || prefix[1].toLowerCase() === "dr";
+    text = text.slice(prefix[0].length).trim();
+  }
+  if (/^\(.*\)$/.test(text)) {
+    negative = true;
+    text = text.slice(1, -1).trim();
+  }
+  if (text.startsWith("+")) {
+    text = text.slice(1).trim();
+  } else if (text.startsWith("-")) {
+    negative = true;
+    text = text.slice(1).trim();
+  } else if (text.endsWith("-")) {
+    negative = true;
+    text = text.slice(0, -1).trim();
+  }
+  text = text.replace(/myr/gi, "").replace(/rm/gi, "");
+  if (text.trim().startsWith("+")) {
+    text = text.trim().slice(1);
+  } else if (text.trim().startsWith("-")) {
+    negative = true;
+    text = text.trim().slice(1);
+  }
+  const numericSource = text.trim().replace(/\s+/g, " ");
+  if (!isValidRmNumericText(numericSource)) {
+    return { value: Number.NaN, debit, credit, blank };
+  }
+  const numericText = numericSource.replace(/[,\s'’]/g, "");
+  const magnitude = Number(numericText);
+  return {
+    value: negative ? -magnitude : magnitude,
+    debit: debit || negative,
+    credit,
+    blank,
+  };
+}
+
+function parseBankDirection(raw) {
+  const value = normalizeBankHeader(raw);
+  if (
+    ["d", "out"].includes(value) ||
+    BANK_DEBIT_TOKENS.test(value)
+  ) {
+    return "debit";
+  }
+  if (
+    ["c", "in"].includes(value) ||
+    BANK_CREDIT_TOKENS.test(value)
+  ) {
+    return "credit";
+  }
+  return null;
+}
+
+function extractSbReference(cells, preferredIndices) {
+  const ordered = [];
+  const seen = new Set();
+  for (const index of preferredIndices) {
+    if (index >= 0 && !seen.has(index)) {
+      seen.add(index);
+      ordered.push(index);
+    }
+  }
+  for (const index of ordered) {
+    const match = SB_REFERENCE.exec(String(cells[index] ?? ""));
+    if (match) {
+      return { petId: `SB-${match[1].padStart(4, "0")}`, tag: match[2].toUpperCase() };
+    }
+  }
+  return { petId: null, tag: null };
 }
 
 /**
@@ -1804,21 +2100,20 @@ export function reconcileBankStatementCsv(csvText, knownPets = []) {
     return emptyResult();
   }
 
-  const normalizedHeader = matrix[0].map((cell) => normalizeLabel(cell));
-  const findColumn = (predicate) => normalizedHeader.findIndex((label) => predicate(label));
-  const reference = findColumn((label) => /\b(reference|ref)\b/.test(label));
-  const refIndex = reference >= 0 ? reference : findColumn((label) => /\b(memo|description|note|remark)\b/.test(label) || label === "transaction");
-  // A statement may put withdrawals before deposits. Prefer explicit credits,
-  // and never interpret a debit column or a debit-marked amount as a gift.
-  const credit = findColumn((label) => /\bcredit\b/.test(label) && !/\b(debit|card|balance|limit)\b/.test(label));
-  const amountIndex = credit >= 0 ? credit : findColumn((label) =>
-    /\b(amount|value|ringgit|rm|myr)\b/.test(label) && !/\b(debit|withdrawal|balance|fee)\b/.test(label),
-  );
-  const directionIndex = findColumn((label) => /^(transaction type|type|direction|dr cr|cr dr|debit credit|credit debit)$/.test(label));
-  const dateIndex = findColumn((label) => /date/.test(label));
-  if (refIndex < 0 || amountIndex < 0) {
+  const header = findBankHeader(matrix);
+  if (!header) {
     return emptyResult();
   }
+  const {
+    directionIndices,
+    creditIndex,
+    debitIndex,
+    genericAmountIndex,
+    amountIndex,
+    amountKind,
+    referenceIndices,
+    dateIndex,
+  } = header.roles;
 
   const perPet = new Map();
   const rows = [];
@@ -1826,20 +2121,66 @@ export function reconcileBankStatementCsv(csvText, knownPets = []) {
   let confirmedRm = 0;
   let unmatchedCount = 0;
 
-  for (let r = 1; r < matrix.length; r += 1) {
+  for (let r = header.index + 1; r < matrix.length; r += 1) {
     const cells = matrix[r];
-    const rawRef = String(cells[refIndex] ?? "");
-    const rawAmount = cells[amountIndex];
     const rawDate = dateIndex >= 0 ? String(cells[dateIndex] ?? "").trim() : "";
-    const amountRm = parseRmAmount(rawAmount);
-    const amount = Number.isFinite(amountRm) ? round(amountRm, 2) : 0;
-    const match = SB_REFERENCE.exec(rawRef);
-    const petId = match ? `SB-${match[1].padStart(4, "0")}` : null;
-    const tag = match ? match[2].toUpperCase() : null;
-    const known = petId !== null && (knownIds.size === 0 || knownIds.has(petId.toUpperCase()));
+    const { petId, tag } = extractSbReference(cells, referenceIndices);
+    const amountColumns = [...new Set([creditIndex, debitIndex, genericAmountIndex, amountIndex])].filter((index) => index >= 0);
+    const hasAmountEvidence = amountColumns.some((index) => String(cells[index] ?? "").trim().length > 0);
+    const rowText = cells.join(" ").toLowerCase();
+    if (
+      petId === null &&
+      (!hasAmountEvidence || /\b(total|opening balance|closing balance|end of statement)\b/.test(rowText))
+    ) {
+      continue;
+    }
 
-    const debit = directionIndex >= 0 && /^(debit|dr|d|withdrawal)$/i.test(String(cells[directionIndex]).trim());
-    if (petId === null || !Number.isFinite(amountRm) || amount <= 0 || debit) {
+    const directions = directionIndices.map((index) => parseBankDirection(cells[index]));
+    const directionDebit = directions.includes("debit");
+    const creditInfo = creditIndex >= 0 ? parseRmAmount(cells[creditIndex]) : null;
+    const debitInfo = debitIndex >= 0 ? parseRmAmount(cells[debitIndex]) : null;
+    const genericInfo = genericAmountIndex >= 0 ? parseRmAmount(cells[genericAmountIndex]) : null;
+    const amountInfo = amountKind === "credit" ? creditInfo : amountKind === "generic" ? genericInfo : debitInfo;
+    const parsedAmount = amountInfo ? amountInfo.value : Number.NaN;
+    let amount = Number.isFinite(parsedAmount) ? round(parsedAmount, 2) : 0;
+    const debitHasOutflow =
+      debitInfo !== null &&
+      !debitInfo.blank &&
+      (!Number.isFinite(debitInfo.value) || debitInfo.value !== 0 || debitInfo.debit);
+
+    let amountValid = Number.isFinite(parsedAmount);
+    let debitLike = directionDebit || (amountInfo?.debit ?? false) || amount < 0 || debitHasOutflow;
+    if (amountKind === "credit") {
+      if (creditInfo.blank) {
+        amountValid = true;
+        debitLike = true;
+      }
+      if (
+        (creditInfo.blank || creditInfo.value === 0) &&
+        debitInfo &&
+        Number.isFinite(debitInfo.value) &&
+        debitInfo.value !== 0
+      ) {
+        amount = -round(Math.abs(debitInfo.value), 2);
+      }
+    } else if (amountKind === "debit") {
+      amountValid = amountInfo.blank || Number.isFinite(parsedAmount);
+      if (Number.isFinite(parsedAmount)) {
+        amount = -round(Math.abs(parsedAmount), 2);
+      }
+      debitLike = true;
+    }
+
+    const known = petId !== null && (knownIds.size === 0 || knownIds.has(petId.toUpperCase()));
+    const rejectionReason =
+      petId === null
+        ? "missing_reference_code"
+        : !amountValid
+          ? "invalid_amount"
+          : debitLike || amount <= 0
+            ? "non_positive_or_debit"
+            : null;
+    if (rejectionReason !== null) {
       unmatchedCount += 1;
       rows.push({
         date: rawDate,
@@ -1848,7 +2189,7 @@ export function reconcileBankStatementCsv(csvText, knownPets = []) {
         petId,
         amountRm: amount,
         matched: false,
-        reason: petId === null ? "missing_reference_code" : "invalid_amount",
+        reason: rejectionReason,
       });
       continue;
     }

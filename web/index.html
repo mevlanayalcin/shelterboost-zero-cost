@@ -16,8 +16,8 @@
     <meta property="og:type" content="website" />
     <meta property="og:image" content="assets/og-cover.svg" />
     <link rel="icon" href="assets/og-cover.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=4" />
-    <script type="module" src="js/app.js?v=4"></script>
+    <link rel="stylesheet" href="styles.css?v=5" />
+    <script type="module" src="js/app.js?v=5"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to main content</a>
@@ -28,7 +28,7 @@
           <p class="brand-mark" aria-hidden="true">SB</p>
           <div>
             <p class="brand-name">ShelterBoost</p>
-            <p class="brand-sub">Zero-Cost edition · v2.2.0</p>
+            <p class="brand-sub">Zero-Cost edition · v2.2.2</p>
           </div>
         </div>
         <div class="header-tools">
@@ -573,10 +573,16 @@
         <div class="field">
           <label for="bank-input">Bank / DuitNow statement CSV</label>
           <input type="file" id="bank-input" accept=".csv,text/csv" aria-describedby="bank-help" />
-          <p class="help" id="bank-help">The file is read locally in your browser. Nothing is uploaded.</p>
+          <p class="help" id="bank-help">
+            Reads local Maybank, CIMB, Public Bank, RHB, Hong Leong, and DuitNow merchant exports with
+            metadata preamble rows, comma/semicolon/tab delimiters,
+            <code>Credit</code>/<code>Debit</code> or <code>Money In</code>/<code>Money Out</code> columns,
+            <code>RM</code>/<code>MYR</code> thousands formatting, and <code>CR</code>/<code>DR</code> markers.
+            Debit, withdrawal, zero, and negative rows are never counted as donations.
+          </p>
         </div>
         <div class="button-row">
-          <button type="button" id="load-sample-bank" class="primary">Load Sample Bank CSV</button>
+          <button type="button" id="load-sample-bank" class="primary">Load Sample Malaysian Bank CSV</button>
           <button type="button" id="download-confirmed-json">Download Verified Totals (JSON)</button>
         </div>
         <div class="dropzone" id="bank-dropzone">

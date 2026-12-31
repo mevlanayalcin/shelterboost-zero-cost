@@ -50,7 +50,7 @@ The sample shelter CSV lets staff rank listings, adjust rotation and export a ca
 
 ## What counts as support?
 
-A click records interest. A shelter can match an `SB-` reference against its own bank or DuitNow statement on the device. Try the sample bank CSV to see matched totals and unresolved entries. The JSON export omits donor names and account numbers. The shelter retains custody of funds.
+A click records interest. A shelter can match an `SB-` reference against its own Maybank, CIMB, Public Bank, RHB, Hong Leong, or DuitNow merchant statement on the device, including files with preamble rows and separate debit/credit columns. Debit, withdrawal, zero, and negative rows are excluded. Try the sample Malaysian bank CSV to see matched totals and unresolved entries. The JSON export omits donor names and account numbers. The shelter retains custody of funds.
 
 A local file cannot prove that a bank issued it. The demo illustrates duplicate checks and contribution limits. A real payout system would require independent settlement verification and server-side enforcement.
 

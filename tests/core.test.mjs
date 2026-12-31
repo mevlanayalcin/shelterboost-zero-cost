@@ -10,6 +10,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import test from "node:test";
+import { gzipSync } from "node:zlib";
 import { shareOrSaveKeepsake } from "../web/js/keepsake-canvas.js";
 
 import {
@@ -742,9 +743,14 @@ test("styles.css is responsive, container-query aware, and motion-safe", () => {
 test("app.js wires the ONNX runtime with an offline fallback and no inline HTML", () => {
   const source = readText("js/app.js");
   assert.match(source, /onnxruntime-web@1\.20\.1/);
+  assert.match(source, /script\.crossOrigin = "anonymous"/);
   assert.match(source, /Offline Fallback/);
   assert.match(source, /WASM ONNX/);
   assert.match(source, /js_fallback/);
+  assert.match(source, /supportReturnFocus/);
+  assert.match(source, /addEventListener\("close"/);
+  assert.match(source, /event\.key === "Escape"/);
+  assert.doesNotMatch(source, /navigator\.onLine/, "cached ONNX runtime must still be attempted when the device is offline");
   assert.doesNotMatch(source, /innerHTML|outerHTML|document\.write|eval\(/);
   assert.doesNotMatch(source, /petfinder\.my/i);
   assert.doesNotMatch(source, /(KGAT_|AIza|sk-[A-Za-z0-9]{20,}|ghp_)/);
@@ -1158,6 +1164,66 @@ test("parseShelterCsv tolerates empty input and a header-only file", () => {
   assert.equal(bom.rows.length, 2);
 });
 
+test("parseShelterCsv skips intake preamble rows and accepts semicolon or tab delimiters", () => {
+  const semicolon = [
+    "\uFEFFPersatuan Contoh; intake export",
+    "Generated;2026-01-31",
+    "",
+    "id;name;type;age;breed;color;state;description",
+    "SB-0003;Kuci;Cat;18;Domestic Short Hair;White;Perak;Semicolon row",
+  ].join("\n");
+  const parsed = parseShelterCsv(semicolon);
+  assert.equal(parsed.rows.length, 1);
+  assert.equal(parsed.rows[0].id, "SB-0003");
+  assert.equal(parsed.rows[0].Type, 2);
+  assert.equal(parsed.rows[0].State, 41330);
+  assert.deepEqual(parsed.warnings, []);
+
+  const tabbed = `\t\nid\tname\ttype\tage\tbreed\tcolor\tstate\nSB-0004\tPi\tDog\t24\tMixed Breed\tBrown\tSelangor\n`;
+  const tabParsed = parseShelterCsv(tabbed);
+  assert.equal(tabParsed.rows.length, 1);
+  assert.equal(tabParsed.rows[0].name, "Pi");
+  assert.equal(tabParsed.rows[0].Type, 1);
+});
+
+test("parseShelterCsv keeps required columns when optional intake columns are absent", () => {
+  const csv = [
+    "type,age,breed,color,state",
+    "Dog,5,Mixed Breed,Brown,Perak",
+    "Cat,0,Domestic Short Hair,White,Selangor",
+  ].join("\n");
+  const { rows, warnings } = parseShelterCsv(csv);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(warnings, []);
+  assert.equal(rows[0].Vaccinated, 0);
+  assert.equal(rows[0].Description, "");
+  assert.equal(rows[1].Age, 0);
+});
+
+test("formula-like intake text is preserved locally and neutralized on export", () => {
+  const csv = [
+    "id,name,type,age,breed,color,state,description",
+    'SB-0005,+1+1,Dog,12,Mixed Breed,Brown,Perak,"=CMD(""calc"")"',
+    'SB-0006,Minus,Cat,10,Domestic Short Hair,White,Perak,"-1"',
+    'SB-0007,AtSum,Cat,11,Domestic Short Hair,White,Perak,"@SUM(A1:A2)"',
+    'SB-0008,Tabbed,Cat,12,Domestic Short Hair,White,Perak,"\t="',
+  ].join("\n");
+  const { rows } = parseShelterCsv(csv);
+  assert.equal(rows.length, 4);
+  const exported = exportSafeCsv(rows.map(({ id, name, Description }) => ({ id, name, Description })), [
+    "id",
+    "name",
+    "Description",
+  ]);
+  for (const dangerous of ["=CMD", "+1+1", "-1", "@SUM", "\t="]) {
+    assert.ok(!exported.includes(`"${dangerous}"`), `${dangerous} must not be exported as a live formula`);
+  }
+  assert.ok(exported.includes("'=CMD"), "equals-prefixed commands receive a leading apostrophe");
+  assert.ok(exported.includes("'+1+1"));
+  assert.ok(exported.includes("'-1"));
+  assert.ok(exported.includes("'@SUM"));
+});
+
 test("exportSafeCsv neutralizes formula injection and round-trips", () => {
   const csv = exportSafeCsv(
     [
@@ -1255,6 +1321,184 @@ test("reconcileBankStatementCsv handles flexible headers and empty input", () =>
   assert.equal(noColumns.rows.length, 0);
   const noKnown = reconcileBankStatementCsv("date,reference,amount_rm\n2025-01-01,SB-0001-X,5.00\n", []);
   assert.equal(noKnown.confirmedCount, 1, "empty known list confirms any valid SB code");
+});
+
+test("reconcileBankStatementCsv reads a Maybank-style preamble and separate credit and debit columns", () => {
+  const maybank = [
+    "\uFEFFAccount Name,,,Persatuan Contoh",
+    "Account Number,,,512345678901",
+    "Statement Period,,,01 Jan 2026 - 31 Jan 2026",
+    "Transaction Date,Transaction Description,Debit (RM),Credit (RM),Balance (RM)",
+    '02/01/2026,DUITNOW SB-0001-SPOT AISYAH,,"RM 1,250.50","1,300.50"',
+    '03/01/2026,SB-0001-SPOT VET SUPPLIES,45.00,,"1,255.50"',
+    '04/01/2026,SB-0002-CARE DONATION,,+RM 25,"1,280.50"',
+    '05/01/2026,SB-0001-SPOT REVERSAL,,-10.00,"1,270.50"',
+  ].join("\n");
+  const result = reconcileBankStatementCsv(maybank, ["SB-0001", "SB-0002"]);
+  assert.equal(result.rows.length, 4);
+  assert.equal(result.confirmedCount, 2);
+  assert.equal(result.confirmedRm, 1275.5);
+  assert.equal(result.unmatchedCount, 2);
+  assert.equal(result.rows[1].reason, "non_positive_or_debit");
+  assert.equal(result.rows[1].amountRm, -45);
+  assert.equal(result.rows[3].reason, "non_positive_or_debit");
+  const serialized = JSON.stringify(result);
+  assert.ok(!serialized.includes("AISYAH"));
+  assert.ok(!serialized.includes("512345678901"));
+});
+
+test("reconcileBankStatementCsv reads CIMB-style semicolon files with CR and DR suffixes", () => {
+  const cimb = [
+    "CIMB Clicks;Account Summary",
+    "Account No;888800001111",
+    "Posting Date;Payment Details;Amount (MYR);Transaction Type",
+    "05/01/2026;DUITNOW SB-0003-CARE;50.00 CR;Credit",
+    "06/01/2026;SB-0003-CARE;25.00 DR;Debit",
+    "07/01/2026;UNRELATED;10.00 CR;Credit",
+  ].join("\n");
+  const result = reconcileBankStatementCsv(cimb, ["SB-0003"]);
+  assert.equal(result.confirmedCount, 1);
+  assert.equal(result.confirmedRm, 50);
+  assert.equal(result.unmatchedCount, 2);
+  assert.equal(result.rows[1].reason, "non_positive_or_debit");
+  const serialized = JSON.stringify(result);
+  assert.ok(!serialized.includes("888800001111"));
+});
+
+test("reconcileBankStatementCsv reads DuitNow-style tab files with Money In and Money Out columns", () => {
+  const duitnow = [
+    "\uFEFFDuitNow QR Merchant Report",
+    "Value Date\tRecipient Reference\tMoney In\tMoney Out",
+    "2026-01-08\tSB-0004-SPOT\tMYR 1,250.50\t",
+    "2026-01-09\tSB-0004-SPOT\t\t15.00",
+  ].join("\n");
+  const result = reconcileBankStatementCsv(duitnow, [{ id: "SB-0004" }]);
+  assert.equal(result.confirmedCount, 1);
+  assert.equal(result.confirmedRm, 1250.5);
+  assert.equal(result.unmatchedCount, 1);
+  assert.equal(result.rows[1].reason, "non_positive_or_debit");
+  assert.equal(result.rows[1].amountRm, -15);
+});
+
+test("reconcileBankStatementCsv recognises Malaysian narrative, particulars, remarks and deposit aliases", () => {
+  const samples = [
+    ["Value Date,Narrative,Deposit,Withdrawal", "2026-01-10,TRANSFER SB-0005-SPOT,RM 30.00,"],
+    ["Posting Date,Particulars,Credit Amount,Debit Amount", "2026-01-11,DUITNOW SB-0005-SPOT,40.00,"],
+    ["Transaction Date,Remarks,Money In,Money Out", "2026-01-12,SB-0005-SPOT THANK YOU,MYR 20.00,"],
+  ];
+  for (const lines of samples) {
+    const result = reconcileBankStatementCsv(lines.join("\n"), ["SB-0005"]);
+    assert.equal(result.confirmedCount, 1, lines[0]);
+    assert.equal(result.unmatchedCount, 0, lines[0]);
+  }
+  assert.equal(reconcileBankStatementCsv(samples[0].join("\n"), ["SB-0005"]).confirmedRm, 30);
+  assert.equal(reconcileBankStatementCsv(samples[1].join("\n"), ["SB-0005"]).confirmedRm, 40);
+  assert.equal(reconcileBankStatementCsv(samples[2].join("\n"), ["SB-0005"]).confirmedRm, 20);
+});
+
+test("reconcileBankStatementCsv rejects plural debit headers, DR markers and generic-amount outflows", () => {
+  const plural = [
+    "Date,Description,Withdrawals (RM),Deposits (RM),Balance (RM)",
+    '02/01/2026,SB-0001-SPOT VET SUPPLIES,45.00,,955.00',
+    '03/01/2026,SB-0001-SPOT DONATION,,MYR 50.00,"1,005.00"',
+  ].join("\n");
+  const pluralResult = reconcileBankStatementCsv(plural, ["SB-0001"]);
+  assert.equal(pluralResult.confirmedCount, 1);
+  assert.equal(pluralResult.confirmedRm, 50);
+  assert.equal(pluralResult.rows[0].reason, "non_positive_or_debit");
+
+  for (const header of [
+    "Date,Description,Debits (RM),Credits (RM)",
+    "Date,Description,DR Amount,CR Amount",
+  ]) {
+    const csv = [
+      header,
+      "2026-01-02,SB-0002-SPOT EXPENSE,25.00,",
+      "2026-01-03,SB-0002-SPOT GIFT,,30.00",
+    ].join("\n");
+    const result = reconcileBankStatementCsv(csv, ["SB-0002"]);
+    assert.equal(result.confirmedCount, 1, header);
+    assert.equal(result.confirmedRm, 30, header);
+    assert.equal(result.rows[0].reason, "non_positive_or_debit", header);
+  }
+
+  const genericWithDebit = [
+    "Reference,Amount,Debit",
+    "SB-0001-SPOT,45,45",
+    "SB-0001-SPOT,50,",
+  ].join("\n");
+  const genericResult = reconcileBankStatementCsv(genericWithDebit, ["SB-0001"]);
+  assert.equal(genericResult.confirmedCount, 1);
+  assert.equal(genericResult.confirmedRm, 50);
+  assert.equal(genericResult.rows[0].reason, "non_positive_or_debit");
+});
+
+test("reconcileBankStatementCsv understands direction indicator variants and tokenised debit types", () => {
+  const indicator = [
+    "Date,Reference,Amount,CR/DR Indicator",
+    "2026-01-01,SB-0001-SPOT,25.00,DR",
+    "2026-01-02,SB-0001-SPOT,25.00,CR",
+  ].join("\n");
+  const indicatorResult = reconcileBankStatementCsv(indicator, ["SB-0001"]);
+  assert.equal(indicatorResult.confirmedCount, 1);
+  assert.equal(indicatorResult.rows[0].reason, "non_positive_or_debit");
+
+  const multiDirection = [
+    "Transaction Date,Transaction Type,Reference,Amount,DR/CR",
+    "2026-01-01,DuitNow Transfer,SB-0001-SPOT,45.00,DR",
+    "2026-01-02,Debit Transfer,SB-0001-SPOT,45.00,CR",
+    "2026-01-03,DuitNow Transfer,SB-0001-SPOT,45.00,CR",
+  ].join("\n");
+  const result = reconcileBankStatementCsv(multiDirection, ["SB-0001"]);
+  assert.equal(result.confirmedCount, 1);
+  assert.equal(result.confirmedRm, 45);
+  assert.deepEqual(result.rows.map((row) => row.reason), ["non_positive_or_debit", "non_positive_or_debit", null]);
+});
+
+test("reconcileBankStatementCsv rejects malformed thousands and ignores references in donor-name columns", () => {
+  const malformed = reconcileBankStatementCsv(
+    ["Reference,Amount", "SB-0001-SPOT,\"1,2,3\"", "SB-0001-SPOT,25"].join("\n"),
+    ["SB-0001"],
+  );
+  assert.equal(malformed.confirmedCount, 1);
+  assert.equal(malformed.confirmedRm, 25);
+  assert.equal(malformed.rows[0].reason, "invalid_amount");
+
+  const donorColumn = reconcileBankStatementCsv(
+    ["Reference,Amount,Donor Name", ",25,SB-0001-SPOT"].join("\n"),
+    ["SB-0001"],
+  );
+  assert.equal(donorColumn.confirmedCount, 0);
+  assert.equal(donorColumn.rows[0].reason, "missing_reference_code");
+  assert.ok(!JSON.stringify(donorColumn).includes("Donor Name"));
+
+  const ambiguous = reconcileBankStatementCsv(
+    [
+      "Date,Description,Debit (RM),Credit (RM)",
+      "2026-01-02,SB-0001-SPOT BOTH SIDES,0.01,RM 1,250.50",
+    ].join("\n"),
+    ["SB-0001"],
+  );
+  assert.equal(ambiguous.confirmedCount, 0);
+  assert.equal(ambiguous.rows[0].reason, "non_positive_or_debit");
+});
+
+test("reconcileBankStatementCsv classifies malformed, negative and debit rows without counting them", () => {
+  const csv = [
+    "Transaction Date,Reference,Amount,Direction",
+    "2026-01-01,SB-0001-SPOT,not-a-number,CR",
+    "2026-01-02,SB-0001-SPOT,-5.00,CR",
+    "2026-01-03,SB-0001-SPOT,5.00,DR",
+    "2026-01-04,SB-0001-SPOT,0.00,CR",
+    "2026-01-05,SB-0001-SPOT,5.00,CR",
+  ].join("\n");
+  const result = reconcileBankStatementCsv(csv, ["SB-0001"]);
+  assert.equal(result.confirmedCount, 1);
+  assert.equal(result.confirmedRm, 5);
+  assert.deepEqual(
+    result.rows.map((row) => row.reason),
+    ["invalid_amount", "non_positive_or_debit", "non_positive_or_debit", "non_positive_or_debit", null],
+  );
 });
 
 /* -------------------------------------------------------------------------- */
@@ -1522,12 +1766,54 @@ test("web/sw.js is a same-origin cache-first offline service worker", () => {
   assert.match(source, /caches\.open\(CACHE_NAME\)/);
   const shell = source.match(/const SHELL_ASSETS = \[([\s\S]*?)\];/)[1];
   assert.match(shell, /"\.\/"/);
-  assert.doesNotMatch(shell, /\.onnx/, "models are cache-on-demand only");
+  assert.match(shell, /shelterboost_adoption_int8\.onnx/, "the 6.7 KB tabular model is small enough for the offline shell");
+  assert.doesNotMatch(shell, /shelterboost_pawpularity_int8\.onnx/, "the 9.3 MB vision model stays cache-on-demand");
+  assert.match(shell, /assets\/demo\/SB-0012\.webp/, "demo portraits are available offline after first load");
+  assert.doesNotMatch(shell, /assets\/demo\/sample_dim_intake\.webp/, "optional sample photos stay cache-on-demand");
+  assert.match(shell, /assets\/references\/SB-0001\.svg/);
+  assert.match(shell, /assets\/og-cover\.svg/);
+  assert.match(shell, /assets\/ATTRIBUTION\.md/);
+  assert.match(shell, /\.\/js\/app\.js\?v=5/);
+  assert.match(readText("index.html"), /js\/app\.js\?v=5/);
   assert.doesNotMatch(readText("index.html"), /<script[^>]*src="[^"]*onnxruntime-web/);
+  assert.match(source, /event\.waitUntil\(/, "runtime cache writes must outlive the fetch handler");
+  assert.match(source, /cacheWrite = cacheResponse\(request, response\);\s*return response;/, "clone the response in the single network pipeline before returning it");
   assert.match(source, /key\.startsWith\(CACHE_PREFIX\)/, "leave other GitHub Pages caches alone");
-  assert.match(source, /url\.origin !== self\.location\.origin/);
+  assert.match(source, /url\.origin === self\.location\.origin/);
+  assert.match(source, /onnxruntime-web@1\.20\.1\/dist\//, "the exact pinned ONNX runtime CDN is cache-on-demand for offline Studio reuse");
+  assert.match(source, /!sameOriginInScope && !onnxRuntimeCdn/, "other cross-origin requests must bypass the cache");
   assert.doesNotMatch(source, /innerHTML|eval\(/);
   assert.ok(!new RegExp("petfinder" + "\\.my", "i").test(source));
+});
+
+test("the offline first-load shell remains inside the compressed transfer budget", () => {
+  const source = readText("sw.js");
+  const shellSource = source.match(/const SHELL_ASSETS = \[([\s\S]*?)\];/)[1];
+  const assets = [...shellSource.matchAll(/"([^"]+)"/g)].map((match) => {
+    const clean = match[1].replace(/^\.\//, "").split(/[?#]/, 1)[0];
+    return clean === "" ? "index.html" : clean;
+  });
+  assert.ok(assets.length >= 30);
+  let compressedBytes = 0;
+  for (const asset of assets) {
+    const file = path.join(WEB, asset);
+    assert.ok(existsSync(file), `missing service-worker shell asset: ${asset}`);
+    compressedBytes += gzipSync(readFileSync(file)).length;
+  }
+  assert.ok(compressedBytes < 500_000, `compressed shell is ${compressedBytes} bytes, above the 500 KB supporter budget`);
+  assert.ok(compressedBytes < 672_000, `compressed shell is ${compressedBytes} bytes, above the hard 672 KB cap`);
+});
+
+test("every same-origin asset linked by index.html exists in web/", () => {
+  const html = readText("index.html");
+  const refs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
+    .map((match) => match[1])
+    .filter((ref) => !/^(?:https?:|mailto:|#|data:)/.test(ref));
+  assert.ok(refs.length >= 4);
+  for (const ref of refs) {
+    const clean = ref.split(/[?#]/, 1)[0];
+    assert.ok(existsSync(path.join(WEB, clean)), `missing same-origin asset: ${ref}`);
+  }
 });
 
 test("web/api/health is a plain static JSON health endpoint", () => {
