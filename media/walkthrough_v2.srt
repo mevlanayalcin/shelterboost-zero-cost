@@ -138,39 +138,39 @@ The shelter can export totals without
 sharing donor names or account numbers.
 
 31
-00:01:50,129 --> 00:01:51,950
+00:01:50,119 --> 00:01:52,100
 How well does the ranking work?
 
 32
-00:01:52,134 --> 00:01:57,070
+00:01:52,125 --> 00:01:56,910
 We kept each rescuer and near-duplicate
 photos together when we split the data.
 
 33
-00:01:57,436 --> 00:01:58,990
+00:01:57,319 --> 00:01:58,407
 Now look at the chart.
 
 34
-00:01:59,349 --> 00:02:01,936
+00:01:58,432 --> 00:02:01,318
 Across 507 shelter groups,
 
 35
-00:02:01,961 --> 00:02:05,870
+00:02:01,343 --> 00:02:04,750
 we picked the top fifth
 of listings in each group.
 
 36
-00:02:06,109 --> 00:02:10,107
-Of those picks, 35.18%
+00:02:05,049 --> 00:02:08,927
+Of those picks, 35.44%
 
 37
-00:02:10,132 --> 00:02:13,287
+00:02:08,952 --> 00:02:12,238
 had no adoption recorded
 by 100 days.
 
 38
-00:02:13,312 --> 00:02:19,230
-That’s 8.03 percentage points
+00:02:12,263 --> 00:02:17,630
+That’s 8.29 percentage points
 above choosing the oldest animals first.
 
 39

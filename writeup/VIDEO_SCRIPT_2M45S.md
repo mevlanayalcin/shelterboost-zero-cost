@@ -4,7 +4,7 @@ The 2:33 screen recording uses the English narration below at its original pace.
 
 ## 0:00 · Bella’s evening ritual
 
-*Open on the finished Bella and Biscuit card. Switch templates with the keyboard.*
+*Open on the finished Bella and Tofu card. Switch templates with the keyboard.*
 
 Every evening, Bella waits by the door. I could post this photo of her and tell you that story. With ShelterBoost, the same post can help a shelter pet get a second look.
 
@@ -16,7 +16,7 @@ Watch what happens when I try the sample photo. I type in Bella’s little ritua
 
 ## 0:34 · A supporter’s next step
 
-*Open Support / Share for Biscuit. Show the care goal, download the monthly calendar reminder, and point out the reference-only QR.*
+*Open Support / Share for Tofu. Show the care goal, download the monthly calendar reminder, and point out the reference-only QR.*
 
 Here’s what a supporter sees. A specific care goal, a reference for the shelter, and a monthly reminder I can add to my calendar. The demo QR code contains only that reference. No money changes hands.
 
@@ -46,9 +46,9 @@ And how do we know what reached the shelter? Here’s a sample bank statement. W
 
 ## 1:50 · Test the ranking
 
-*Show the eight benchmark rows, then the chart for 507 rescuer groups. For the 100-day outcome, the browser approach selected 35.18% long-stay cases against 27.15% by age, a difference of 8.03 percentage points.*
+*Show the eight benchmark rows, then the chart for 507 rescuer groups. For the 100-day outcome, the browser approach selected 35.44% long-stay cases against 27.15% by age, a difference of 8.29 percentage points.*
 
-How well does the ranking work? We kept each rescuer and near duplicate photos together when we split the data. Now look at the chart. Across five hundred and seven shelter groups, we picked the top fifth of listings in each group. Of those picks, thirty five point one eight percent had no adoption recorded by a hundred days. That’s eight point zero three percentage points above choosing the oldest animals first.
+How well does the ranking work? We kept each rescuer and near duplicate photos together when we split the data. Now look at the chart. Across five hundred and seven shelter groups, we picked the top fifth of listings in each group. Of those picks, thirty five point four four percent had no adoption recorded by a hundred days. That’s eight point two nine percentage points above choosing the oldest animals first.
 
 ## 2:19.5 · Count the costs and test the idea
 

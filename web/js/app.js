@@ -1,5 +1,5 @@
 /**
- * ShelterBoost Zero-Cost — v2.2 UI layer.
+ * ShelterBoost Zero-Cost — v2.3 UI layer.
  *
  * Tab 1 (Lend Your Spotlight) boots in Fast Mode using precomputed int8 photo
  * scores paired with local tabular coefficients. The dual-head
@@ -42,17 +42,17 @@ import {
   resolvePawpularitySource,
   rgbaToNchwFloat32,
   summariseAdoptionPrediction,
-} from "./shelterboost-core.js?v=5";
+} from "./shelterboost-core.js?v=6";
 
 import {
   applyConservativeAutoEnhance,
   renderKeepsakeCard,
   renderShelterSponsorCard,
   shareOrSaveKeepsake,
-} from "./keepsake-canvas.js?v=5";
+} from "./keepsake-canvas.js?v=6";
 
-const META_URL = "models/shelterboost_meta.json?v=5";
-const DEMO_URL = "data/demo_listings.json?v=5";
+const META_URL = "models/shelterboost_meta.json?v=6";
+const DEMO_URL = "data/demo_listings.json?v=6";
 const ORT_CDN_ROOT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
 const PAW_ONNX_NAME = "shelterboost_pawpularity_int8.onnx";
 const SAMPLE_PET_URL = "assets/demo/sample_personal_pet.webp";
@@ -87,6 +87,7 @@ const state = {
     ownerPhoto: null,
     shelterPet: null,
     shelterImg: null,
+    shelterIndex: 0,
     template: "passing-spotlight",
     format: "portrait",
     result: null,
@@ -273,7 +274,7 @@ async function initEngine() {
       ort.env.wasm.wasmPaths = ORT_CDN_ROOT;
     }
     const options = { executionProviders: ["wasm"], graphOptimizationLevel: "all" };
-    const adoptionPath = `models/${state.meta.adoption_student?.onnx ?? "shelterboost_adoption_int8.onnx"}`;
+    const adoptionPath = `models/${state.meta.adoption_student?.onnx ?? "shelterboost_adoption_int8.onnx"}?v=6`;
     const adoption = await ort.InferenceSession.create(adoptionPath, options);
     state.engine.mode = "onnx";
     state.engine.adoption = adoption;
@@ -754,6 +755,12 @@ function bindKeepsake() {
   document.getElementById("keepsake-copy").addEventListener("click", () => {
     copyKeepsakeCaption(keepsakeCaption());
   });
+  document.getElementById("keepsake-swap")?.addEventListener("click", () => {
+    const ordered = [...state.scored].sort((a, b) => b.wait100d - a.wait100d);
+    if (ordered.length === 0) return;
+    state.keepsake.shelterIndex = (state.keepsake.shelterIndex + 1) % ordered.length;
+    pairKeepsakeShelter(ordered[state.keepsake.shelterIndex]).catch(() => undefined);
+  });
 }
 
 function keepsakeCaption() {
@@ -792,12 +799,17 @@ async function loadSampleKeepsakePhoto() {
   document.querySelector(".studio-grid").scrollIntoView({ block: "start" });
 }
 
-async function pairKeepsakeShelter() {
+async function pairKeepsakeShelter(chosenRow = null) {
   if (state.scored.length === 0) {
     return;
   }
   const sorted = [...state.scored].sort((a, b) => b.wait100d - a.wait100d);
-  const pet = sorted[0].listing;
+  const picked = chosenRow ?? sorted[state.keepsake.shelterIndex % sorted.length] ?? sorted[0];
+  const idx = sorted.findIndex((entry) => entry.listing.id === picked.listing.id);
+  if (idx >= 0) {
+    state.keepsake.shelterIndex = idx;
+  }
+  const pet = picked.listing;
   state.keepsake.shelterPet = {
     ...pet,
     demo: true,
@@ -812,7 +824,7 @@ async function pairKeepsakeShelter() {
   const pairing = document.getElementById("keepsake-pairing");
   if (pairing) {
     pairing.textContent = `Paired with ${pet.name} (${pet.id}) at ${pet.rescue} — wait outlook: ${formatRiskPlainLanguage(
-      sorted[0].wait100d,
+      picked.wait100d,
     )}.`;
   }
   renderKeepsake();
@@ -934,11 +946,22 @@ function bindSupportDialog() {
     }
   });
   // Modern Web Guidance light-dismiss fallback for browsers without closedby support.
-  dialog.addEventListener("click", (event) => {
-    if (event.target === dialog) {
-      dialog.close();
-    }
-  });
+  if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
+    const outside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", (event) => {
+      pressedOutside = outside(event);
+    });
+    dialog.addEventListener("pointerup", (event) => {
+      if (pressedOutside && outside(event)) {
+        dialog.close();
+      }
+      pressedOutside = false;
+    });
+  }
   const copyRef = document.getElementById("support-copy-ref");
   copyRef?.addEventListener("click", () => {
     const code = document.getElementById("support-ref-code")?.textContent ?? "";
@@ -1009,7 +1032,6 @@ function openSupportDialog(scoredRow) {
   } else {
     dialog.setAttribute("open", "");
   }
-  document.getElementById("support-close")?.focus({ preventScroll: true });
 }
 
 function renderSupportDialog(pet) {
@@ -1034,8 +1056,10 @@ function renderSupportDialog(pet) {
   setText("support-ref-code", `${pet.id}-SPOT`);
   // Only the bundled fictional listings have a QR. Never encode shared card data.
   const qr = document.getElementById("support-ref-qr");
+  const qrFrame = document.getElementById("support-qr-frame");
   if (qr) {
     qr.hidden = !pet.demoOnly || !/^SB-00(?:0[1-9]|1[0-2])$/.test(pet.id);
+    if (qrFrame) qrFrame.hidden = qr.hidden;
     if (qr.hidden) qr.removeAttribute("src");
     else qr.src = `assets/references/${pet.id}.svg`;
   }
@@ -1110,6 +1134,7 @@ function renderGallery() {
 
     const outlook = document.createElement("p");
     outlook.className = "outlook";
+    outlook.dataset.tier = row.wait100d >= 0.45 ? "high" : row.wait100d >= 0.25 ? "mid" : "low";
     outlook.textContent = formatRiskPlainLanguage(row.wait100d);
 
     const goal = document.createElement("p");
@@ -1120,13 +1145,29 @@ function renderGallery() {
     provenance.className = "provenance-pill";
     provenance.textContent = row.provenance;
 
+    const actions = document.createElement("div");
+    actions.className = "card-actions";
     const button = document.createElement("button");
     button.type = "button";
     button.className = "primary";
     button.textContent = "Support / Share";
+    button.setAttribute("aria-label", `Support or share ${listing.name}`);
     button.addEventListener("click", () => openSupportDialog(row));
 
-    body.append(name, meta, rescue, outlook, goal, provenance, button);
+    const pairButton = document.createElement("button");
+    pairButton.type = "button";
+    pairButton.className = "quiet-btn";
+    pairButton.textContent = "Pair card";
+    pairButton.setAttribute("aria-label", `Pair ${listing.name} in Keepsake Studio`);
+    pairButton.addEventListener("click", () => {
+      pairKeepsakeShelter(row).then(() => {
+        setStatus("keepsake-status", `Keepsake paired with ${listing.name}.`, "ok");
+        document.querySelector(".studio-grid")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+
+    actions.append(button, pairButton);
+    body.append(name, meta, rescue, outlook, goal, provenance, actions);
     card.append(body);
     gallery.append(card);
   }
@@ -1272,8 +1313,14 @@ function cell(className, content, label) {
   return td;
 }
 
-function summaryItem(label, value) {
+function summaryItem(label, value, { className = "", tone = "" } = {}) {
   const wrapper = document.createElement("div");
+  if (className) {
+    wrapper.className = className;
+  }
+  if (tone) {
+    wrapper.dataset.tone = tone;
+  }
   const dt = document.createElement("dt");
   dt.textContent = label;
   const dd = document.createElement("dd");
@@ -1674,7 +1721,7 @@ async function ensureVisionForStudio() {
   if (visionAvailable()) {
     return true;
   }
-  setStatus("vision-latency", `Loading ${visionDescription()}…`, "");
+  setStatus("vision-latency", `Loading ${visionDescription()}…`, "loading");
   await ensureVisionSession();
   return visionAvailable();
 }
@@ -1758,6 +1805,24 @@ function renderCandidates() {
     const score = document.createElement("p");
     score.className = "metric";
     score.textContent = `${candidate.pawpularity.toFixed(1)} / 100`;
+    const meter = document.createElement("div");
+    meter.className = "score-meter";
+    meter.setAttribute("aria-hidden", "true");
+    const meterFill = document.createElement("div");
+    meterFill.className = "score-meter-fill";
+    meterFill.style.width = `${Math.max(4, Math.min(100, candidate.pawpularity)).toFixed(1)}%`;
+    meter.append(meterFill);
+    const pills = document.createElement("div");
+    pills.className = "meta-pills";
+    const enginePill = document.createElement("span");
+    enginePill.className = candidate.usedVisionOnnx ? "pill pill-low" : "pill pill-mid";
+    enginePill.textContent = candidate.usedVisionOnnx
+      ? `WASM ONNX · ${candidate.latencyMs.toFixed(0)} ms`
+      : "Offline fallback";
+    const dupPill = document.createElement("span");
+    dupPill.className = candidate.duplicate ? "pill pill-high" : "pill pill-low";
+    dupPill.textContent = candidate.duplicate ? "Near-duplicate" : "Unique pHash";
+    pills.append(enginePill, dupPill);
     const lines = document.createElement("ul");
     lines.className = "tips";
     const provenance = document.createElement("li");
@@ -1775,7 +1840,7 @@ function renderCandidates() {
       2,
     )} · sharpness ${candidate.metrics.photo_sharpness.toFixed(2)}`;
     lines.append(provenance, hashLine, comp);
-    card.append(heading, thumb, score, lines);
+    card.append(heading, thumb, score, meter, pills, lines);
     target.append(card);
   });
 }
@@ -1936,6 +2001,8 @@ async function runAutoEnhance() {
     }
     const deltaLine = document.createElement("p");
     deltaLine.className = "metric";
+    deltaLine.dataset.tone =
+      Math.abs(delta) < COVER_TIE_THRESHOLD ? "neutral" : delta > 0 ? "positive" : "negative";
     deltaLine.textContent = `${delta >= 0 ? "+" : ""}${delta.toFixed(1)} pts · ${shiftLabel}`;
     const note = document.createElement("p");
     note.className = "help";
@@ -2750,12 +2817,15 @@ function renderBank() {
   }
   for (const row of result.rows) {
     const tr = document.createElement("tr");
+    const statusPill = document.createElement("span");
+    statusPill.className = row.matched ? "pill pill-low" : "pill pill-high";
+    statusPill.textContent = row.matched ? "Matched" : "Unmatched";
     tr.append(
       cell("numeric", row.date || "—", "Date"),
       cell("", row.petId ?? "—", "Pet / reference"),
       cell("", row.tag ?? "—", "Tag"),
       cell("numeric", formatMoney(row.amountRm), "Amount (RM)"),
-      cell("", row.matched ? "Matched" : "Unmatched", "Status"),
+      cell("", statusPill, "Status"),
       cell("", row.reason ?? "—", "Reason"),
     );
     body.append(tr);
@@ -2771,12 +2841,15 @@ function renderBankComparison() {
   const confirmedCount = result ? result.confirmedCount : 0;
   const confirmedRm = result ? result.confirmedRm : 0;
   comparison.replaceChildren(
-    summaryItem("Shelter-confirmed receipts", `${confirmedCount} · ${formatMoney(confirmedRm)}`),
+    summaryItem("Shelter-confirmed receipts", `${confirmedCount} · ${formatMoney(confirmedRm)}`, {
+      tone: confirmedCount > 0 ? "ok" : "",
+    }),
     summaryItem("Gallery support clicks (unconfirmed)", String(state.supportClicks)),
     summaryItem("Confirmed money from clicks", formatMoney(0)),
     summaryItem(
       "Interpretation",
       "Clicks are never money. Only matched bank statement rows count as confirmed receipts.",
+      { className: "summary-note" },
     ),
   );
 }
@@ -3003,12 +3076,14 @@ function renderBenchmarkTable() {
   for (const label of ["AUC", "PR-AUC", "Brier", "Pooled 20%", "Shelter 20%"]) {
     const th = document.createElement("th");
     th.scope = "col";
+    th.className = "numeric";
     th.textContent = label;
     row2.append(th);
   }
   for (const label of ["AUC", "PR-AUC", "Brier", "Shelter 20%"]) {
     const th = document.createElement("th");
     th.scope = "col";
+    th.className = "numeric";
     th.textContent = label;
     row2.append(th);
   }
@@ -3027,6 +3102,17 @@ function renderBenchmarkTable() {
     const label = document.createElement("th");
     label.scope = "row";
     label.textContent = `${key.split("_")[0]} · ${entry.label}`;
+    if (key === "B5_deployed_fusion_int8") {
+      const tag = document.createElement("span");
+      tag.className = "row-tag";
+      tag.textContent = "Browser INT8";
+      label.append(tag);
+    } else if (key === "B6_offline_multimodal_teacher") {
+      const tag = document.createElement("span");
+      tag.className = "row-tag row-tag-subtle";
+      tag.textContent = "Offline ceiling";
+      label.append(tag);
+    }
     tr.append(label);
     tr.append(
       cell("numeric", fixed(s100.roc_auc), "Speed==4 AUC"),
@@ -3068,22 +3154,33 @@ function renderCaptureChart() {
   const b1 = ladder.B1_oldest_animal_age?.speed4_100d?.within_shelter?.top_20pct ?? {};
   const b5 = ladder.B5_deployed_fusion_int8?.speed4_100d?.within_shelter?.top_20pct ?? {};
   const b6 = ladder.B6_offline_multimodal_teacher?.speed4_100d?.within_shelter?.top_20pct ?? {};
+  const randPct = Number(b1.random_rate) * 100;
+  const oldPct = Number(b1.oldest_animal_age_rate) * 100;
+  const b5Pct = Number(b5.model_rate) * 100;
+  const b6Pct = Number(b6.model_rate) * 100;
+  const deltaVsOld = b5Pct - oldPct;
   const bars = [
-    { label: "Random", value: Number(b1.random_rate) * 100 },
-    { label: "Oldest first", value: Number(b1.oldest_animal_age_rate) * 100 },
-    { label: "B5 fusion", value: Number(b5.model_rate) * 100 },
-    { label: "B6 offline", value: Number(b6.model_rate) * 100 },
+    { label: "Random", sub: "Prevalence baseline", value: randPct, cls: "chart-bar-muted" },
+    { label: "Oldest first", sub: "Age-only baseline", value: oldPct, cls: "chart-bar-sage" },
+    {
+      label: "B5 fusion",
+      sub: "Deployed browser INT8",
+      value: b5Pct,
+      cls: "chart-bar-highlight",
+      callout: `+${deltaVsOld.toFixed(2)} pp vs oldest`,
+    },
+    { label: "B6 offline", sub: "Offline teacher ceiling", value: b6Pct, cls: "chart-bar" },
   ];
   const maxValue = Math.max(...bars.map((bar) => bar.value), 1);
-  const axisMax = Math.ceil(maxValue / 5) * 5 + 5;
+  const axisMax = Math.ceil((maxValue + 8) / 10) * 10;
   const svgNs = "http://www.w3.org/2000/svg";
   target.replaceChildren();
-  const width = 680;
-  const height = 300;
-  const left = 135;
-  const right = 55;
-  const top = 20;
-  const bottom = 46;
+  const width = 720;
+  const height = 336;
+  const left = 160;
+  const right = 82;
+  const top = 38;
+  const bottom = 48;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const svg = document.createElementNS(svgNs, "svg");
@@ -3096,6 +3193,13 @@ function renderCaptureChart() {
       .join(", ")}`,
   );
   svg.setAttribute("class", "capture-svg");
+
+  const titleText = document.createElementNS(svgNs, "text");
+  titleText.setAttribute("x", String(left));
+  titleText.setAttribute("y", "20");
+  titleText.setAttribute("class", "chart-title");
+  titleText.textContent = "Top-20% within-shelter precision · Speed == 4 (>100d) · 507 shelters";
+  svg.append(titleText);
 
   const axis = document.createElementNS(svgNs, "line");
   axis.setAttribute("x1", String(left));
@@ -3138,25 +3242,54 @@ function renderCaptureChart() {
     const barWidth = Math.max(0, (bar.value / axisMax) * plotWidth);
     const label = document.createElementNS(svgNs, "text");
     label.setAttribute("x", String(left - 12));
-    label.setAttribute("y", String(y + barHeight / 2 + 4));
+    label.setAttribute("y", String(y + barHeight / 2 - 2));
     label.setAttribute("text-anchor", "end");
     label.setAttribute("class", "chart-label");
     label.textContent = bar.label;
     svg.append(label);
+
+    const sub = document.createElementNS(svgNs, "text");
+    sub.setAttribute("x", String(left - 12));
+    sub.setAttribute("y", String(y + barHeight / 2 + 13));
+    sub.setAttribute("text-anchor", "end");
+    sub.setAttribute("class", "chart-sublabel");
+    sub.textContent = bar.sub;
+    svg.append(sub);
+
     const rect = document.createElementNS(svgNs, "rect");
     rect.setAttribute("x", String(left));
     rect.setAttribute("y", String(y));
     rect.setAttribute("width", String(barWidth));
     rect.setAttribute("height", String(barHeight));
-    rect.setAttribute("rx", "4");
-    rect.setAttribute("class", index === 2 ? "chart-bar chart-bar-highlight" : "chart-bar");
+    rect.setAttribute("rx", "5");
+    rect.setAttribute("class", bar.cls);
     svg.append(rect);
+
     const value = document.createElementNS(svgNs, "text");
-    value.setAttribute("x", String(left + barWidth + 8));
-    value.setAttribute("y", String(y + barHeight / 2 + 4));
+    value.setAttribute("x", String(left + barWidth + 9));
+    value.setAttribute("y", String(y + barHeight / 2 + (bar.callout ? -2 : 4)));
     value.setAttribute("class", "chart-value");
     value.textContent = `${bar.value.toFixed(2)}%`;
     svg.append(value);
+
+    if (bar.callout) {
+      const pillX = left + barWidth + 8;
+      const pillY = y + barHeight / 2 + 4;
+      const pillBg = document.createElementNS(svgNs, "rect");
+      pillBg.setAttribute("x", String(pillX));
+      pillBg.setAttribute("y", String(pillY));
+      pillBg.setAttribute("width", "128");
+      pillBg.setAttribute("height", "19");
+      pillBg.setAttribute("rx", "9");
+      pillBg.setAttribute("class", "chart-callout-bg");
+      svg.append(pillBg);
+      const pillText = document.createElementNS(svgNs, "text");
+      pillText.setAttribute("x", String(pillX + 8));
+      pillText.setAttribute("y", String(pillY + 13));
+      pillText.setAttribute("class", "chart-callout-text");
+      pillText.textContent = bar.callout;
+      svg.append(pillText);
+    }
   });
 
   target.append(svg);
@@ -3181,10 +3314,18 @@ function renderLeakageProof() {
       "Inflation prevented",
       `+${fixed(proof.leakage_inflation_delta_auc)} AUC`,
     ),
-    summaryItem("Rescuers across folds", String(proof.rescuer_overlap)),
-    summaryItem("Adoption leaks", String(proof.adopt_phash_leak)),
-    summaryItem("Pawpularity leaks", String(proof.paw_phash_leak)),
-    summaryItem("Cross-dataset leaks", String(proof.cross_dataset_phash_leak)),
+    summaryItem("Rescuers across folds", String(proof.rescuer_overlap), {
+      tone: proof.rescuer_overlap === 0 ? "ok" : "",
+    }),
+    summaryItem("Adoption leaks", String(proof.adopt_phash_leak), {
+      tone: proof.adopt_phash_leak === 0 ? "ok" : "",
+    }),
+    summaryItem("Pawpularity leaks", String(proof.paw_phash_leak), {
+      tone: proof.paw_phash_leak === 0 ? "ok" : "",
+    }),
+    summaryItem("Cross-dataset leaks", String(proof.cross_dataset_phash_leak), {
+      tone: proof.cross_dataset_phash_leak === 0 ? "ok" : "",
+    }),
     summaryItem("Adoption near pairs", String(proof.near_phash_pairs_le8_within_adoption)),
   );
 }
@@ -3329,9 +3470,11 @@ function renderBudget() {
     summaryItem("Gross gifts", formatMoney(econ.revenue.grossGiftRm)),
     summaryItem("Payment rail fee", `${formatMoney(econ.revenue.processingFeeRm)} (${econ.revenue.processingFeePct}%)`),
     summaryItem("Optional staff labor", formatMoney(econ.costs.staffLaborRm)),
-    summaryItem("Net shelter proceeds", formatMoney(econ.netShelterProceedsRm)),
-    summaryItem("Monthly hosting", formatUsd(econ.hosting.monthlyHostingUsd)),
-    summaryItem("On-device inference", formatUsd(econ.hostedApiComparison.localMonthlyUsd)),
+    summaryItem("Net shelter proceeds", formatMoney(econ.netShelterProceedsRm), {
+      tone: econ.netShelterProceedsRm > 0 ? "ok" : econ.netShelterProceedsRm < 0 ? "danger" : "",
+    }),
+    summaryItem("Monthly hosting", formatUsd(econ.hosting.monthlyHostingUsd), { tone: "ok" }),
+    summaryItem("On-device inference", formatUsd(econ.hostedApiComparison.localMonthlyUsd), { tone: "ok" }),
   );
   const breakdown = document.getElementById("budget-breakdown");
   if (breakdown) {
@@ -3359,6 +3502,7 @@ function renderBudget() {
       summaryItem(
         "Transfer assumptions",
         `${econ.inputs.coreTransferMb * 1000} KB core budget. ${econ.inputs.studioShare * 100}% open Studio and load ${econ.inputs.modelTransferMb.toFixed(1)} MB of ONNX models. CDN runtime excluded.`,
+        { className: "summary-note" },
       ),
     );
   }

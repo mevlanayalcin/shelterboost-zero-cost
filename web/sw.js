@@ -2,23 +2,23 @@
  * ShelterBoost Zero-Cost — lightweight offline cache service worker.
  *
  * Precaches the static shell, preview data, demo portraits, reference QR codes
- * and the 6.7 KB tabular ONNX. Only the 9.3 MB vision ONNX and pinned ONNX
+ * and the 16.8 KB tabular ONNX. Only the 9.3 MB vision ONNX and pinned ONNX
  * Runtime files are stored on first use. Versioned script and style URLs
  * prevent older cache-first workers from pairing a new page with obsolete code.
  */
 
 const CACHE_PREFIX = "shelterboost-zero-cost-";
-const CACHE_NAME = CACHE_PREFIX + "v5";
+const CACHE_NAME = CACHE_PREFIX + "v6";
 const ORT_CDN_PREFIX = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
 const SHELL_ASSETS = [
   "./",
-  "./styles.css?v=5",
-  "./js/app.js?v=5",
-  "./js/shelterboost-core.js?v=5",
-  "./js/keepsake-canvas.js?v=5",
-  "./data/demo_listings.json?v=5",
-  "./models/shelterboost_meta.json?v=5",
-  "./models/shelterboost_adoption_int8.onnx",
+  "./styles.css?v=6",
+  "./js/app.js?v=6",
+  "./js/shelterboost-core.js?v=6",
+  "./js/keepsake-canvas.js?v=6",
+  "./data/demo_listings.json?v=6",
+  "./models/shelterboost_meta.json?v=6",
+  "./models/shelterboost_adoption_int8.onnx?v=6",
   "./assets/og-cover.svg",
   "./assets/ATTRIBUTION.md",
   "./assets/demo/SB-0001.webp",

@@ -40,13 +40,13 @@ Upstream pretrained weights and third-party runtimes retain their respective lic
 | ShelterBoost code & web app | `github.com/mevlanayalcin/shelterboost-zero-cost` | **MIT** | Original application, pipeline, tests, and Canvas studio |
 | ShelterBoost documentation & writeup | `README.md`, `writeup/*`, `SPEC_V2.md` | **CC BY 4.0** | Technical report, pilot protocol, and walkthrough script |
 
-## ShelterBoost v2.2.0 model files
+## ShelterBoost v2.3.0 model files
 
-Ironwood run 9401 selected ConvNeXt-Pico. The exported model predicts Pawpularity (1–100) and the risk of no recorded adoption by day 100 (0–1). Only Shelter Studio downloads the vision weights. Donor previews use scores computed in advance on the synthetic portraits.
+Ironwood run 9401 selected ConvNeXt-Pico. The exported vision model predicts Pawpularity (1–100) and the risk of no recorded adoption by day 100 (0–1), and pairs with the teacher-distilled `MicroTabM-K6` tabular ONNX student. Only Shelter Studio downloads the vision weights. Donor previews use scores computed in advance on the synthetic portraits.
 
 | ONNX file | Bytes | SHA-256 |
 |---|---:|---|
 | `shelterboost_pawpularity_int8.onnx` | 9,285,585 | `ad1ddc135518f3a180dfa57e05dcdc1d43e1301efa2c05b94af53797c326a935` |
-| `shelterboost_adoption_int8.onnx` | 6,718 | `f9fb0653e6484f3c85c9f840799de89ed627a71db28d3f39f2ace83f54a8ed3d` |
+| `shelterboost_adoption_int8.onnx` | 16,845 | `f49ea994f1f73aac0d82236d1607608865e7f9247c6f7e7a74e15238d89977fb` |
 
-The two files total 9,292,303 bytes (about 9.3 MB). The browser fetches the WebAssembly runtime separately.
+The two files total 9,302,430 bytes (9.30 MB). The browser fetches the WebAssembly runtime separately.

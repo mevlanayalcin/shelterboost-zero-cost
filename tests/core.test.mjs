@@ -954,7 +954,7 @@ test("fuseCalibratedRisks applies the metadata fusion params and reports mode", 
   assert.ok(fused.wait100d > 0 && fused.wait100d < 1);
   assert.ok(fused.wait30d > 0 && fused.wait30d < 1);
   assert.ok(fused.wait100d <= fused.wait30d, "P(100d) must never exceed P(30d)");
-  assert.ok(meta.calibrated_fusion.speed4_100d.intercept === 0.102526);
+  assert.ok(meta.calibrated_fusion.speed4_100d.intercept === 0.128439);
 });
 
 test("fuseCalibratedRisks enforces monotonicity P(100d) <= P(30d)", () => {
@@ -1655,7 +1655,7 @@ test("computeBudgetEconomics reports the honest zero-donation downside", () => {
     processingFeePct: 2.5,
     staffMinutesPerWeek: 30,
     hourlyRateRm: 22,
-    modelTransferMb: 9.292303,
+    modelTransferMb: 9.30243,
     cachedReturnShare: 0.6,
   });
   assert.equal(econ.revenue.grossGiftRm, 0);
@@ -1676,7 +1676,7 @@ test("computeBudgetEconomics computes fees, labor, hosting caps, and hosted-API 
     processingFeePct: 2.5,
     staffMinutesPerWeek: 30,
     hourlyRateRm: 22,
-    modelTransferMb: 9.292303,
+    modelTransferMb: 9.30243,
     cachedReturnShare: 0.6,
   });
   assert.equal(econ.funnel.handoffs, 80);
@@ -1716,7 +1716,7 @@ test("computeBudgetEconomics scales transfer caps and clamps nonsense inputs", (
   const huge = computeBudgetEconomics({
     activeUsers: 50_000,
     cachedReturnShare: 0,
-    modelTransferMb: 9.292303,
+    modelTransferMb: 9.30243,
   });
   assert.ok(huge.hosting.transferGbPerMonth > 100, "large uncached traffic exceeds the 100 GB GitHub Pages cap");
   assert.equal(huge.hosting.withinGitHubPagesAllowance, false);
@@ -1766,15 +1766,15 @@ test("web/sw.js is a same-origin cache-first offline service worker", () => {
   assert.match(source, /caches\.open\(CACHE_NAME\)/);
   const shell = source.match(/const SHELL_ASSETS = \[([\s\S]*?)\];/)[1];
   assert.match(shell, /"\.\/"/);
-  assert.match(shell, /shelterboost_adoption_int8\.onnx/, "the 6.7 KB tabular model is small enough for the offline shell");
+  assert.match(shell, /shelterboost_adoption_int8\.onnx/, "the 16.8 KB tabular model is small enough for the offline shell");
   assert.doesNotMatch(shell, /shelterboost_pawpularity_int8\.onnx/, "the 9.3 MB vision model stays cache-on-demand");
   assert.match(shell, /assets\/demo\/SB-0012\.webp/, "demo portraits are available offline after first load");
   assert.doesNotMatch(shell, /assets\/demo\/sample_dim_intake\.webp/, "optional sample photos stay cache-on-demand");
   assert.match(shell, /assets\/references\/SB-0001\.svg/);
   assert.match(shell, /assets\/og-cover\.svg/);
   assert.match(shell, /assets\/ATTRIBUTION\.md/);
-  assert.match(shell, /\.\/js\/app\.js\?v=5/);
-  assert.match(readText("index.html"), /js\/app\.js\?v=5/);
+  assert.match(shell, /\.\/js\/app\.js\?v=6/);
+  assert.match(readText("index.html"), /js\/app\.js\?v=6/);
   assert.doesNotMatch(readText("index.html"), /<script[^>]*src="[^"]*onnxruntime-web/);
   assert.match(source, /event\.waitUntil\(/, "runtime cache writes must outlive the fetch handler");
   assert.match(source, /cacheWrite = cacheResponse\(request, response\);\s*return response;/, "clone the response in the single network pipeline before returning it");

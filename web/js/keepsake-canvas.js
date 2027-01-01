@@ -7,27 +7,46 @@
  * PNG encoder only sees the rendered pixels the browser drew here).
  */
 
+const FONT_SANS = '"Avenir Next", "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif';
+const FONT_SERIF = 'Georgia, "Times New Roman", serif';
+const FONT_MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+
 const KEEPSAKE_TEMPLATES = Object.freeze({
   "passing-spotlight": {
     label: "Passing the Spotlight",
     eyebrow: "Passing the spotlight",
     headline: "Sending a little light forward",
-    caption: "A keepsake shared to help another shelter pet get noticed.",
-    accent: "#d98b4a",
+    caption: "A keepsake shared to help an overlooked shelter pet get a second look.",
+    accent: "#c56a3e",
+    accentSoft: "rgba(197, 106, 62, 0.13)",
+    bg: "#f6f3ec",
+    frameTint: "#ede7dc",
+    ink: "#14201b",
+    inkSoft: "#45554e",
   },
   "best-friend": {
     label: "Best Friend",
     eyebrow: "Best friend",
     headline: "Always in my corner",
-    caption: "Made in honour of a best friend, to help another get noticed.",
-    accent: "#5c7a58",
+    caption: "Made in honour of a best friend, to help another animal find theirs.",
+    accent: "#1d6449",
+    accentSoft: "rgba(29, 100, 73, 0.12)",
+    bg: "#f3f6f2",
+    frameTint: "#e3ece6",
+    ink: "#14201b",
+    inkSoft: "#42544b",
   },
   "little-things": {
     label: "The Little Things",
     eyebrow: "The little things",
     headline: "The small moments stay",
-    caption: "A keepsake for the little things, paired with a pet who needs a look.",
-    accent: "#8a6c5c",
+    caption: "A keepsake for the little moments, paired with a shelter pet still waiting.",
+    accent: "#8a5a44",
+    accentSoft: "rgba(138, 90, 68, 0.12)",
+    bg: "#f7f3ee",
+    frameTint: "#ebe3d9",
+    ink: "#1f1b18",
+    inkSoft: "#564c44",
   },
 });
 
@@ -52,26 +71,51 @@ function resizeCanvas(canvas, width, height) {
   canvas.height = height;
 }
 
-function drawCoverImage(ctx, image, x, y, width, height) {
+function drawPawMark(ctx, cx, cy, scale, color) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  ctx.fillStyle = color;
+  for (const [dx, dy, rx, ry, angle] of [
+    [-66, -28, 17, 25, -0.5], [-26, -60, 19, 28, -0.2],
+    [26, -60, 19, 28, 0.2], [66, -28, 17, 25, 0.5],
+    [0, 14, 40, 43, 0], [-28, 34, 30, 26, 0], [28, 34, 30, 26, 0],
+  ]) {
+    ctx.beginPath();
+    ctx.ellipse(dx, dy, rx, ry, angle, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawCoverImage(ctx, image, x, y, width, height, tint = "#e9e3d8") {
   if (!image) {
-    ctx.fillStyle = "#e7dfd3";
+    ctx.fillStyle = tint;
     ctx.fillRect(x, y, width, height);
-    ctx.fillStyle = "#1d6449";
+    ctx.save();
+    drawRoundedRect(ctx, x + 22, y + 22, width - 44, height - 44, 18);
+    ctx.setLineDash([10, 10]);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "rgba(29, 100, 73, 0.28)";
+    ctx.stroke();
+    ctx.restore();
     const cx = x + width / 2;
-    const cy = y + height / 2 - 28;
-    for (const [dx, dy, rx, ry, angle] of [
-      [-66, -28, 17, 25, -0.5], [-26, -60, 19, 28, -0.2],
-      [26, -60, 19, 28, 0.2], [66, -28, 17, 25, 0.5],
-      [0, 14, 40, 43, 0], [-28, 34, 30, 26, 0], [28, 34, 30, 26, 0],
-    ]) {
-      ctx.beginPath();
-      ctx.ellipse(cx + dx, cy + dy, rx, ry, angle, 0, 2 * Math.PI);
-      ctx.fill();
-    }
-    ctx.font = "500 34px Georgia, serif";
+    const cy = y + height / 2 - 26;
+    ctx.save();
+    ctx.fillStyle = "rgba(29, 100, 73, 0.09)";
+    ctx.beginPath();
+    ctx.arc(cx, cy - 4, 96, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.restore();
+    drawPawMark(ctx, cx, cy, 0.85, "#1d6449");
+    ctx.fillStyle = "#14201b";
+    ctx.font = `700 28px ${FONT_SANS}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("Your pet’s photo", cx, cy + 116);
+    ctx.fillText("Add your pet’s photo", cx, cy + 126);
+    ctx.fillStyle = "#485951";
+    ctx.font = `500 20px ${FONT_SANS}`;
+    ctx.fillText("or click Try Sample Pet", cx, cy + 162);
     return;
   }
   const sourceWidth = image.width || image.videoWidth || width;
@@ -82,6 +126,64 @@ function drawCoverImage(ctx, image, x, y, width, height) {
   const offsetX = x + (width - drawWidth) / 2;
   const offsetY = y + (height - drawHeight) / 2;
   ctx.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
+}
+
+function drawMattedPhoto(ctx, image, x, y, width, height, { badgeText, badgeAccent, tint } = {}) {
+  const mat = 10;
+  const outerRadius = 26;
+  const innerRadius = 18;
+
+  ctx.save();
+  ctx.shadowColor = "rgba(20, 32, 27, 0.14)";
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 10;
+  drawRoundedRect(ctx, x, y, width, height, outerRadius);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRect(ctx, x, y, width, height, outerRadius);
+  ctx.strokeStyle = "rgba(20, 32, 27, 0.08)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+
+  const innerX = x + mat;
+  const innerY = y + mat;
+  const innerW = width - mat * 2;
+  const innerH = height - mat * 2;
+
+  ctx.save();
+  drawRoundedRect(ctx, innerX, innerY, innerW, innerH, innerRadius);
+  ctx.clip();
+  drawCoverImage(ctx, image, innerX, innerY, innerW, innerH, tint);
+
+  if (badgeText) {
+    ctx.font = `700 18px ${FONT_SANS}`;
+    const label = badgeText.toUpperCase();
+    const dotSpace = badgeAccent ? 18 : 0;
+    const textW = ctx.measureText(label).width;
+    const pillW = textW + 32 + dotSpace;
+    const pillH = 38;
+    const pillX = innerX + 16;
+    const pillY = innerY + innerH - pillH - 16;
+    drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 19);
+    ctx.fillStyle = "rgba(20, 32, 27, 0.82)";
+    ctx.fill();
+    if (badgeAccent) {
+      ctx.fillStyle = badgeAccent;
+      ctx.beginPath();
+      ctx.arc(pillX + 20, pillY + pillH / 2, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#f4f7f5";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, pillX + 16 + dotSpace, pillY + pillH / 2 + 0.5);
+  }
+  ctx.restore();
 }
 
 function drawRoundedRect(ctx, x, y, width, height, radius) {
@@ -95,28 +197,34 @@ function drawRoundedRect(ctx, x, y, width, height, radius) {
   ctx.closePath();
 }
 
-function wrapText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 4) {
+function measureWrappedLines(ctx, text, maxWidth, maxLines = 4) {
   const words = String(text ?? "").split(/\s+/).filter(Boolean);
+  const lines = [];
   let line = "";
-  let lineCount = 0;
   for (const word of words) {
     const candidate = line.length === 0 ? word : `${line} ${word}`;
     if (ctx.measureText(candidate).width > maxWidth && line.length > 0) {
-      ctx.fillText(line, x, y + lineCount * lineHeight, maxWidth);
-      lineCount += 1;
+      lines.push(line);
       line = word;
-      if (lineCount >= maxLines) {
-        return lineCount;
+      if (lines.length >= maxLines) {
+        return lines;
       }
     } else {
       line = candidate;
     }
   }
-  if (line.length > 0 && lineCount < maxLines) {
-    ctx.fillText(line, x, y + lineCount * lineHeight, maxWidth);
-    lineCount += 1;
+  if (line.length > 0 && lines.length < maxLines) {
+    lines.push(line);
   }
-  return lineCount;
+  return lines;
+}
+
+function wrapText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 4) {
+  const lines = measureWrappedLines(ctx, text, maxWidth, maxLines);
+  lines.forEach((line, index) => {
+    ctx.fillText(line, x, y + index * lineHeight, maxWidth);
+  });
+  return lines.length;
 }
 
 function isDemoPet(pet) {
@@ -142,32 +250,73 @@ function formatGoal(pet, currency) {
   const symbol = currencySymbol(currency);
   const amount = symbol === "$" ? (goal / 4.45).toFixed(2) : goal.toFixed(0);
   const purpose = pet?.carePurpose ? String(pet.carePurpose) : "care";
-  return `${symbol}${amount} · ${purpose}`;
+  return `${symbol} ${amount} · ${purpose}`;
 }
 
-function drawFooter(ctx, width, height, { tag, refCode, note }) {
-  const pad = 64;
-  const footerY = height - 96;
-  ctx.fillStyle = "#3b3229";
-  ctx.font = "500 24px Georgia, serif";
-  ctx.textAlign = "left";
+function drawEditorialFrame(ctx, width, height, accent, ink) {
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, width, 16);
+
+  ctx.save();
+  drawRoundedRect(ctx, 24, 34, width - 48, height - 58, 22);
+  ctx.strokeStyle = "rgba(20, 32, 27, 0.085)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = ink;
+  ctx.font = `700 17px ${FONT_SANS}`;
+  ctx.textAlign = "right";
   ctx.textBaseline = "middle";
+  const brandW = ctx.measureText("SHELTERBOOST").width;
+  drawPawMark(ctx, width - 64 - brandW - 22, 82, 0.14, accent);
+  ctx.fillText("SHELTERBOOST", width - 64, 83);
+}
+
+function drawFooter(ctx, width, height, { tag, refCode, note, ink = "#14201b", inkSoft = "#4c5c54" }) {
+  const pad = 64;
+  const dividerY = height - 144;
+  ctx.save();
+  ctx.strokeStyle = "rgba(20, 32, 27, 0.12)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(pad, dividerY);
+  ctx.lineTo(width - pad, dividerY);
+  ctx.stroke();
+  ctx.restore();
+
+  const footerY = height - 96;
+  ctx.textBaseline = "middle";
+
   if (refCode) {
-    ctx.fillText(`Ref ${refCode}`, pad, footerY);
+    const refLabel = `Ref ${refCode}`;
+    ctx.font = `700 22px ${FONT_MONO}`;
+    const refW = ctx.measureText(refLabel).width + 32;
+    drawRoundedRect(ctx, pad, footerY - 22, refW, 44, 12);
+    ctx.fillStyle = "rgba(20, 32, 27, 0.07)";
+    ctx.fill();
+    ctx.fillStyle = ink;
+    ctx.textAlign = "left";
+    ctx.fillText(refLabel, pad + 16, footerY + 1);
   }
   if (tag) {
-    drawRoundedRect(ctx, width - pad - ctx.measureText(tag).width - 36, footerY - 26, ctx.measureText(tag).width + 36, 52, 26);
-    ctx.fillStyle = "rgba(59, 50, 41, 0.08)";
+    ctx.font = `700 19px ${FONT_SANS}`;
+    const tagW = ctx.measureText(tag).width + 36;
+    drawRoundedRect(ctx, width - pad - tagW, footerY - 22, tagW, 44, 22);
+    ctx.fillStyle = "rgba(29, 100, 73, 0.12)";
     ctx.fill();
-    ctx.fillStyle = "#3b3229";
+    ctx.strokeStyle = "rgba(29, 100, 73, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = "#124230";
     ctx.textAlign = "right";
-    ctx.fillText(tag, width - pad - 18, footerY);
+    ctx.fillText(tag, width - pad - 18, footerY + 1);
   }
   if (note) {
-    ctx.fillStyle = "#645747";
-    ctx.font = "400 20px Georgia, serif";
+    ctx.fillStyle = inkSoft;
+    ctx.font = `500 18px ${FONT_SANS}`;
     ctx.textAlign = "center";
-    ctx.fillText(note, width / 2, height - 42);
+    ctx.fillText(note, width / 2, height - 44);
   }
 }
 
@@ -196,79 +345,117 @@ export function renderKeepsakeCard(canvas, options = {}) {
   const theme = KEEPSAKE_TEMPLATES[chosenTemplate];
   const chosenFormat = KEEPSAKE_FORMATS[format] ? format : "portrait";
   const { width, height } = KEEPSAKE_FORMATS[chosenFormat];
+  const isSquare = chosenFormat === "square";
   resizeCanvas(canvas, width, height);
 
-  ctx.fillStyle = "#f3ede4";
+  ctx.fillStyle = theme.bg;
   ctx.fillRect(0, 0, width, height);
-
-  ctx.fillStyle = theme.accent;
-  ctx.fillRect(0, 0, width, 14);
+  drawEditorialFrame(ctx, width, height, theme.accent, theme.ink);
 
   const pad = 64;
-  ctx.fillStyle = "#3b3229";
-  ctx.font = "600 24px Georgia, serif";
+  ctx.fillStyle = theme.accent;
+  ctx.beginPath();
+  ctx.arc(pad + 6, 82, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.font = `700 20px ${FONT_SANS}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(theme.eyebrow.toUpperCase(), pad + 22, 83);
+
+  ctx.fillStyle = theme.ink;
+  ctx.font = `700 ${isSquare ? 46 : 52}px ${FONT_SERIF}`;
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText(theme.headline, pad, isSquare ? 148 : 156, width - pad * 2);
+
+  const photoTop = isSquare ? 174 : 190;
+  const gap = 30;
+  const ownerBoxWidth = Math.round((width - pad * 2 - gap) * 0.5);
+  const shelterBoxWidth = width - pad * 2 - ownerBoxWidth - gap;
+  const photoHeight = isSquare ? 452 : 616;
+
+  drawMattedPhoto(ctx, ownerPhoto, pad, photoTop, ownerBoxWidth, photoHeight, {
+    badgeText: ownerPhoto ? "My pet" : null,
+    badgeAccent: "#8fd8ab",
+    tint: theme.frameTint,
+  });
+
+  drawMattedPhoto(ctx, shelterPhoto, pad + ownerBoxWidth + gap, photoTop, shelterBoxWidth, photoHeight, {
+    badgeText: "In shelter care",
+    badgeAccent: "#f4b183",
+    tint: theme.frameTint,
+  });
+
+  const infoY = photoTop + photoHeight + (isSquare ? 44 : 54);
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  ctx.fillText(theme.eyebrow.toUpperCase(), pad, 92);
 
-  ctx.font = "700 52px Georgia, serif";
-  ctx.fillText(theme.headline, pad, 156);
+  ctx.fillStyle = theme.ink;
+  ctx.font = `700 ${isSquare ? 30 : 34}px ${FONT_SERIF}`;
+  ctx.fillText(String(ownerName).slice(0, 48), pad, infoY, ownerBoxWidth);
 
-  const photoTop = 196;
-  const ownerBoxWidth = Math.round((width - pad * 2 - 32) * 0.5);
-  const shelterBoxWidth = width - pad * 2 - ownerBoxWidth - 32;
-  const photoHeight = Math.round(Math.min(height * 0.46, chosenFormat === "square" ? 460 : 560));
+  ctx.fillStyle = theme.accent;
+  ctx.fillRect(pad, infoY + 12, 46, 3.5);
 
-  ctx.save();
-  drawRoundedRect(ctx, pad, photoTop, ownerBoxWidth, photoHeight, 28);
-  ctx.clip();
-  drawCoverImage(ctx, ownerPhoto, pad, photoTop, ownerBoxWidth, photoHeight);
-  ctx.restore();
-
-  ctx.save();
-  drawRoundedRect(ctx, pad + ownerBoxWidth + 32, photoTop, shelterBoxWidth, photoHeight, 28);
-  ctx.clip();
-  drawCoverImage(ctx, shelterPhoto, pad + ownerBoxWidth + 32, photoTop, shelterBoxWidth, photoHeight);
-  ctx.restore();
-
-  ctx.fillStyle = "#3b3229";
-  ctx.font = "600 30px Georgia, serif";
-  ctx.textAlign = "left";
-  ctx.fillText(String(ownerName).slice(0, 48), pad, photoTop + photoHeight + 52, ownerBoxWidth);
-
-  ctx.font = "400 24px Georgia, serif";
-  ctx.fillStyle = "#5f5548";
   if (ownerMemory) {
-    wrapText(ctx, ownerMemory, pad, photoTop + photoHeight + 92, ownerBoxWidth, 32, 2);
+    ctx.font = `italic 400 ${isSquare ? 22 : 25}px ${FONT_SERIF}`;
+    ctx.fillStyle = theme.inkSoft;
+    wrapText(ctx, `“${ownerMemory.trim()}”`, pad, infoY + 46, ownerBoxWidth, isSquare ? 30 : 34, isSquare ? 2 : 3);
   }
 
-  const shelterY = photoTop + photoHeight + 52;
+  const rightX = pad + ownerBoxWidth + gap;
   if (shelterPet) {
-    ctx.font = "600 28px Georgia, serif";
-    ctx.fillStyle = "#3b3229";
-    ctx.fillText(String(shelterPet.name ?? shelterPet.id ?? "Shelter pet").slice(0, 48), pad + ownerBoxWidth + 32, shelterY);
+    ctx.font = `700 ${isSquare ? 30 : 34}px ${FONT_SERIF}`;
+    ctx.fillStyle = theme.ink;
+    ctx.fillText(String(shelterPet.name ?? shelterPet.id ?? "Shelter pet").slice(0, 48), rightX, infoY, shelterBoxWidth);
+
+    const subBits = [];
+    if (shelterPet.city) subBits.push(String(shelterPet.city));
+    if (Number.isFinite(Number(shelterPet.intakeDays))) subBits.push(`${shelterPet.intakeDays} days in care`);
+    let cursorY = infoY + 28;
+    if (subBits.length > 0) {
+      ctx.font = `600 18px ${FONT_SANS}`;
+      ctx.fillStyle = theme.inkSoft;
+      ctx.fillText(subBits.join(" · "), rightX, cursorY, shelterBoxWidth);
+      cursorY += 16;
+    } else {
+      cursorY -= 8;
+    }
+
     const goal = formatGoal(shelterPet, currency);
     if (goal) {
-      ctx.font = "400 23px Georgia, serif";
-      ctx.fillStyle = "#5f5548";
-      wrapText(ctx, goal, pad + ownerBoxWidth + 32, shelterY + 38, shelterBoxWidth, 30, 2);
+      ctx.font = `600 ${isSquare ? 19 : 21}px ${FONT_SANS}`;
+      const goalLines = measureWrappedLines(ctx, goal, shelterBoxWidth - 30, 2);
+      const boxH = goalLines.length * (isSquare ? 26 : 29) + 22;
+      drawRoundedRect(ctx, rightX, cursorY, shelterBoxWidth, boxH, 12);
+      ctx.fillStyle = "rgba(29, 100, 73, 0.09)";
+      ctx.fill();
+      ctx.fillStyle = "#1d6449";
+      ctx.fillRect(rightX, cursorY + 8, 4, boxH - 16);
+      ctx.fillStyle = "#124230";
+      goalLines.forEach((line, i) => {
+        ctx.fillText(line, rightX + 16, cursorY + 28 + i * (isSquare ? 26 : 29), shelterBoxWidth - 26);
+      });
+      cursorY += boxH + 26;
     }
     if (isDemoPet(shelterPet)) {
-      ctx.font = "600 21px Georgia, serif";
-      ctx.fillStyle = "#80451f";
-      ctx.fillText("Demo campaign · No payment collected", pad + ownerBoxWidth + 32, shelterY + 104);
+      ctx.font = `600 18px ${FONT_SANS}`;
+      ctx.fillStyle = "#8a4220";
+      ctx.fillText("Demo campaign · No payment collected", rightX, cursorY, shelterBoxWidth);
     }
   }
 
-  ctx.font = "italic 400 23px Georgia, serif";
-  ctx.fillStyle = "#645747";
+  ctx.font = `italic 400 ${isSquare ? 21 : 23}px ${FONT_SERIF}`;
+  ctx.fillStyle = theme.inkSoft;
   ctx.textAlign = "left";
-  wrapText(ctx, theme.caption, pad, height - 156, width - pad * 2, 30, 2);
+  wrapText(ctx, theme.caption, pad, height - (isSquare ? 174 : 186), width - pad * 2, 30, 2);
 
   drawFooter(ctx, width, height, {
     refCode: shelterPet?.refCode ?? shelterPet?.id ?? null,
     tag: isDemoPet(shelterPet) ? "Demo campaign" : "Keepsake",
-    note: "ShelterBoost Zero-Cost · Made on your device",
+    note: "ShelterBoost Zero-Cost · Made privately on your device",
+    ink: theme.ink,
+    inkSoft: theme.inkSoft,
   });
 
   return { width, height, template: chosenTemplate, format: chosenFormat, dataUrl: canvas.toDataURL("image/png") };
@@ -288,57 +475,74 @@ export function renderShelterSponsorCard(canvas, options = {}) {
   const height = 1350;
   resizeCanvas(canvas, width, height);
 
-  ctx.fillStyle = "#f3ede4";
+  ctx.fillStyle = "#f5f6f2";
   ctx.fillRect(0, 0, width, height);
+  drawEditorialFrame(ctx, width, height, "#1d6449", "#14201b");
 
   const pad = 64;
-  const photoTop = 196;
-  const photoHeight = 700;
-  ctx.save();
-  drawRoundedRect(ctx, pad, photoTop, width - pad * 2, photoHeight, 32);
-  ctx.clip();
-  drawCoverImage(ctx, petPhoto, pad, photoTop, width - pad * 2, photoHeight);
-  ctx.restore();
+  ctx.fillStyle = "#1d6449";
+  ctx.beginPath();
+  ctx.arc(pad + 6, 82, 6, 0, Math.PI * 2);
+  ctx.fill();
 
-  ctx.fillStyle = "#3b3229";
-  ctx.font = "600 24px Georgia, serif";
+  ctx.font = `700 20px ${FONT_SANS}`;
   ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText("SHELTERBOOST SPONSOR CARD", pad + 22, 83);
+
+  ctx.fillStyle = "#14201b";
+  ctx.font = `700 60px ${FONT_SERIF}`;
   ctx.textBaseline = "alphabetic";
-  ctx.fillText("SHELTERBOOST SPONSOR CARD", pad, 92);
+  ctx.fillText(String(pet?.name ?? pet?.id ?? "Shelter pet").slice(0, 36), pad, 162, width - pad * 2);
 
-  ctx.font = "700 64px Georgia, serif";
-  ctx.fillText(String(pet?.name ?? pet?.id ?? "Shelter pet").slice(0, 36), pad, 168);
+  const photoTop = 186;
+  const photoHeight = 610;
+  drawMattedPhoto(ctx, petPhoto, pad, photoTop, width - pad * 2, photoHeight, {
+    badgeText: "Waiting for a home",
+    badgeAccent: "#f4b183",
+    tint: "#e5ece7",
+  });
 
-  const goal = formatGoal(pet, currency) ?? `${currencySymbol(currency)}0 · care`;
-  ctx.font = "600 36px Georgia, serif";
-  ctx.fillStyle = "#3b3229";
-  ctx.fillText(goal, pad, photoTop + photoHeight + 74);
+  const goal = formatGoal(pet, currency) ?? `${currencySymbol(currency)} 0 · care`;
+  const goalY = photoTop + photoHeight + 46;
+  drawRoundedRect(ctx, pad, goalY - 34, width - pad * 2, 60, 14);
+  ctx.fillStyle = "rgba(29, 100, 73, 0.11)";
+  ctx.fill();
+  ctx.fillStyle = "#1d6449";
+  ctx.fillRect(pad, goalY - 24, 5, 40);
+  ctx.font = `700 28px ${FONT_SANS}`;
+  ctx.fillStyle = "#124230";
+  ctx.fillText(goal, pad + 20, goalY + 5, width - pad * 2 - 36);
 
-  ctx.font = "400 26px Georgia, serif";
-  ctx.fillStyle = "#5f5548";
+  ctx.font = `400 24px ${FONT_SERIF}`;
+  ctx.fillStyle = "#3f4f47";
   const story = pet?.Description ?? pet?.story ?? pet?.carePurpose ?? "";
-  wrapText(ctx, story, pad, photoTop + photoHeight + 122, width - pad * 2, 36, 4);
+  wrapText(ctx, story, pad, goalY + 66, width - pad * 2, 34, 3);
 
   if (shelterName) {
-    ctx.font = "600 24px Georgia, serif";
-    ctx.fillStyle = "#3b3229";
-    ctx.fillText(String(shelterName).slice(0, 70), pad, photoTop + photoHeight + 292);
+    ctx.font = `600 20px ${FONT_SANS}`;
+    ctx.fillStyle = "#4d5e55";
+    ctx.fillText(String(shelterName).slice(0, 72), pad, goalY + 196, width - pad * 2);
   }
 
   const code = refCode ?? pet?.refCode ?? (pet?.id ? `${pet.id}-SPOT` : "SB-0000-SPOT");
-  drawRoundedRect(ctx, pad, photoTop + photoHeight + 330, width - pad * 2, 116, 24);
-  ctx.fillStyle = "rgba(59, 50, 41, 0.07)";
+  const refBoxY = goalY + 220;
+  drawRoundedRect(ctx, pad, refBoxY, width - pad * 2, 118, 18);
+  ctx.fillStyle = "#14201b";
   ctx.fill();
-  ctx.fillStyle = "#3b3229";
-  ctx.font = "600 24px Georgia, serif";
-  ctx.fillText("Reference code (copy this with your gift)", pad + 28, photoTop + photoHeight + 372);
-  ctx.font = "700 42px Georgia, serif";
-  ctx.fillText(code, pad + 28, photoTop + photoHeight + 424);
+  ctx.fillStyle = "#9fd8bd";
+  ctx.font = `700 18px ${FONT_SANS}`;
+  ctx.fillText("DUITNOW / BANK TRANSFER REFERENCE (COPY WITH YOUR GIFT)", pad + 28, refBoxY + 40);
+  ctx.fillStyle = "#f4f7f5";
+  ctx.font = `700 42px ${FONT_MONO}`;
+  ctx.fillText(code, pad + 28, refBoxY + 94);
 
   drawFooter(ctx, width, height, {
     refCode: code,
     tag: isDemoPet(pet) ? "Demo campaign" : "Sponsor",
     note: isDemoPet(pet) ? "Demo campaign · No payment collected" : "Support is arranged directly with the shelter",
+    ink: "#14201b",
+    inkSoft: "#4d5e55",
   });
 
   return { width, height, refCode: code, dataUrl: canvas.toDataURL("image/png") };

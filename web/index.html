@@ -16,8 +16,8 @@
     <meta property="og:type" content="website" />
     <meta property="og:image" content="assets/og-cover.svg" />
     <link rel="icon" href="assets/og-cover.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=5" />
-    <script type="module" src="js/app.js?v=5"></script>
+    <link rel="stylesheet" href="styles.css?v=6" />
+    <script type="module" src="js/app.js?v=6"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to main content</a>
@@ -25,10 +25,18 @@
     <header class="site-header" role="banner">
       <div class="wrap header-inner">
         <div class="brand">
-          <p class="brand-mark" aria-hidden="true">SB</p>
+          <p class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="22" height="22" fill="currentColor" focusable="false" aria-hidden="true">
+              <ellipse cx="8.2" cy="12.5" rx="2.7" ry="3.7" transform="rotate(-24 8.2 12.5)" />
+              <ellipse cx="13.4" cy="8.6" rx="2.8" ry="3.9" transform="rotate(-8 13.4 8.6)" />
+              <ellipse cx="19.1" cy="8.6" rx="2.8" ry="3.9" transform="rotate(8 19.1 8.6)" />
+              <ellipse cx="24.2" cy="12.5" rx="2.7" ry="3.7" transform="rotate(24 24.2 12.5)" />
+              <path d="M16 14.4c-4.2 0-7.7 3.6-7.7 7.1 0 2.5 1.8 4.1 4.1 4.1 1.4 0 2.5-.6 3.6-.6s2.2.6 3.6.6c2.3 0 4.1-1.6 4.1-4.1 0-3.5-3.5-7.1-7.7-7.1Z" />
+            </svg>
+          </p>
           <div>
             <p class="brand-name">ShelterBoost</p>
-            <p class="brand-sub">Zero-Cost edition · v2.2.2</p>
+            <p class="brand-sub">Zero-Cost edition · v2.3.0</p>
           </div>
         </div>
         <div class="header-tools">
@@ -138,23 +146,25 @@
             </div>
             <div class="field">
               <label for="keepsake-memory">A short memory (120 characters max)</label>
-              <textarea id="keepsake-memory" name="keepsake-memory" rows="3" maxlength="120" aria-describedby="keepsake-memory-help">Always waited by the door, every single evening.</textarea>
+              <textarea id="keepsake-memory" name="keepsake-memory" rows="2" maxlength="120" aria-describedby="keepsake-memory-help">Always waited by the door, every single evening.</textarea>
               <p class="help" id="keepsake-memory-help">Short and warm works best. <span id="keepsake-memory-count">46</span> / 120 characters.</p>
             </div>
-            <div class="field">
-              <label for="keepsake-template">Keepsake template</label>
-              <select id="keepsake-template" name="keepsake-template">
-                <option value="passing-spotlight">Passing the Spotlight</option>
-                <option value="best-friend">Best Friend</option>
-                <option value="little-things">The Little Things</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="keepsake-format">Format</label>
-              <select id="keepsake-format" name="keepsake-format">
-                <option value="portrait">Portrait 1080×1350 (4:5)</option>
-                <option value="square">Square 1080×1080</option>
-              </select>
+            <div class="field-pair">
+              <div class="field">
+                <label for="keepsake-template">Keepsake template</label>
+                <select id="keepsake-template" name="keepsake-template">
+                  <option value="passing-spotlight">Passing the Spotlight</option>
+                  <option value="best-friend">Best Friend</option>
+                  <option value="little-things">The Little Things</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="keepsake-format">Format</label>
+                <select id="keepsake-format" name="keepsake-format">
+                  <option value="portrait">Portrait 1080×1350 (4:5)</option>
+                  <option value="square">Square 1080×1080</option>
+                </select>
+              </div>
             </div>
             <div class="button-row">
               <button type="button" id="keepsake-download" class="primary" disabled>Download PNG</button>
@@ -163,7 +173,10 @@
             </div>
             <p class="help">Share opens your device’s share menu. If unavailable, save the PNG and paste the caption into WhatsApp or Instagram.</p>
             <textarea id="keepsake-caption" aria-label="Caption to copy manually" rows="4" readonly hidden></textarea>
-            <p class="help" id="keepsake-pairing">Pairing with an overlooked shelter pet…</p>
+            <div class="pairing-bar">
+              <p class="help" id="keepsake-pairing">Pairing with an overlooked shelter pet…</p>
+              <button type="button" id="keepsake-swap" class="quiet-btn">Next shelter pet</button>
+            </div>
             <p class="status" id="keepsake-status" role="status" aria-live="polite"></p>
           </form>
 
@@ -272,12 +285,14 @@
             <p id="support-pet-goal"></p>
 
             <div class="handoff-box reference-preview">
-              <img id="support-ref-qr" width="116" height="116" alt="" hidden />
+              <div class="qr-frame" id="support-qr-frame">
+                <img id="support-ref-qr" width="116" height="116" alt="" hidden />
+              </div>
               <div>
                 <p class="handoff-label">DuitNow transfer reference</p>
                 <p id="support-ref-code" class="ref-code"></p>
                 <p class="help">This demo QR contains only the reference. It cannot send money.</p>
-                <button type="button" id="support-copy-ref">Copy reference code</button>
+                <button type="button" id="support-copy-ref" class="primary" autofocus>Copy reference code</button>
               </div>
             </div>
 
@@ -493,16 +508,17 @@
           ONNX model, allocate a fair 80/20 spotlight with staff overrides, then export a sponsor card,
           shareable <code>#card=</code> link, embed snippet, and formula-safe CSV/JSON.
         </p>
-        <div class="field">
-          <label for="csv-input">Shelter CSV file</label>
-          <input type="file" id="csv-input" accept=".csv,text/csv" aria-describedby="csv-help" />
-          <p class="help" id="csv-help">Quoted commas and newlines are supported. Human breed, colour, species, and state names are mapped automatically.</p>
-        </div>
-        <div class="button-row">
-          <button type="button" id="load-sample-csv" class="primary">Load 20-Pet Sample Shelter CSV</button>
-        </div>
-        <div class="dropzone" id="csv-dropzone">
-          <p>Drop a shelter CSV here, or use the file picker above.</p>
+        <div class="dropzone dropzone-card" id="csv-dropzone">
+          <div class="dropzone-card-grid">
+            <div class="field">
+              <label for="csv-input">Shelter CSV file (choose or drop here)</label>
+              <input type="file" id="csv-input" accept=".csv,text/csv" aria-describedby="csv-help" />
+              <p class="help" id="csv-help">Quoted commas and newlines are supported. Human breed, colour, species, and state names are mapped automatically.</p>
+            </div>
+            <div class="button-row">
+              <button type="button" id="load-sample-csv" class="primary">Load 20-Pet Sample Shelter CSV</button>
+            </div>
+          </div>
         </div>
         <p class="status" id="csv-status" role="status" aria-live="polite"></p>
         <div id="csv-warnings" class="warnings"></div>
@@ -570,23 +586,24 @@
         </p>
 
         <h3>Local Bank-Statement CSV Reconciler</h3>
-        <div class="field">
-          <label for="bank-input">Bank / DuitNow statement CSV</label>
-          <input type="file" id="bank-input" accept=".csv,text/csv" aria-describedby="bank-help" />
-          <p class="help" id="bank-help">
-            Reads local Maybank, CIMB, Public Bank, RHB, Hong Leong, and DuitNow merchant exports with
-            metadata preamble rows, comma/semicolon/tab delimiters,
-            <code>Credit</code>/<code>Debit</code> or <code>Money In</code>/<code>Money Out</code> columns,
-            <code>RM</code>/<code>MYR</code> thousands formatting, and <code>CR</code>/<code>DR</code> markers.
-            Debit, withdrawal, zero, and negative rows are never counted as donations.
-          </p>
-        </div>
-        <div class="button-row">
-          <button type="button" id="load-sample-bank" class="primary">Load Sample Malaysian Bank CSV</button>
-          <button type="button" id="download-confirmed-json">Download Verified Totals (JSON)</button>
-        </div>
-        <div class="dropzone" id="bank-dropzone">
-          <p>Drop a bank statement CSV here, or use the file picker above.</p>
+        <div class="dropzone dropzone-card" id="bank-dropzone">
+          <div class="dropzone-card-grid">
+            <div class="field">
+              <label for="bank-input">Bank / DuitNow statement CSV (choose or drop here)</label>
+              <input type="file" id="bank-input" accept=".csv,text/csv" aria-describedby="bank-help" />
+              <p class="help" id="bank-help">
+                Reads local Maybank, CIMB, Public Bank, RHB, Hong Leong, and DuitNow merchant exports with
+                metadata preamble rows, comma/semicolon/tab delimiters,
+                <code>Credit</code>/<code>Debit</code> or <code>Money In</code>/<code>Money Out</code> columns,
+                <code>RM</code>/<code>MYR</code> thousands formatting, and <code>CR</code>/<code>DR</code> markers.
+                Debit, withdrawal, zero, and negative rows are never counted as donations.
+              </p>
+            </div>
+            <div class="button-row">
+              <button type="button" id="load-sample-bank" class="primary">Load Sample Malaysian Bank CSV</button>
+              <button type="button" id="download-confirmed-json">Download Verified Totals (JSON)</button>
+            </div>
+          </div>
         </div>
         <p class="status" id="bank-status" role="status" aria-live="polite"></p>
         <dl class="summary-grid" id="bank-summary"></dl>
@@ -712,7 +729,7 @@
       >
         <h2>Science, Costs &amp; Pilot</h2>
         <p class="panel-lede">
-          Of the 1,569 pets flagged by the combined model, <strong>552 (35.18%)</strong>
+          Of the 1,569 pets flagged by the combined model, <strong>556 (35.44%)</strong>
           had no adoption recorded by day 100. We also checked day 30 as an early warning.
         </p>
 
@@ -720,8 +737,8 @@
         <div class="table-shell table-shell-full" tabindex="0" role="region" aria-label="Dual-target benchmark ladder, scrollable">
           <table class="responsive-table benchmark-table" id="benchmark-table">
             <caption>
-              Five-fold validation on 14,993 listings. The highlighted rows estimate browser performance.
-              B3 and B5 use a refitted tabular model as a proxy. B4 and B5 use INT8 vision models from each fold.
+              Five-fold validation on 14,993 listings. Highlighted rows evaluate the exact shipped
+              INT8 tabular and vision ONNX models from each fold (zero tabular proxy).
             </caption>
             <thead id="benchmark-head"></thead>
             <tbody id="benchmark-body"></tbody>
@@ -731,8 +748,9 @@
         <p>
           <strong>Photos alone.</strong> ConvNeXt-Pico scored 0.7249 AUC at 100 days on 14,652 listings
           with photos. B4 also includes 341 listings without photos, using the rate for missing photos
-          in the training folds. B5 combines photos and intake details for a 100-day AUC of 0.7529.
-          B6 adds text and larger models offline, scoring 0.4396 quadratic weighted kappa across five wait categories.
+          in the training folds. B5 combines the exact INT8 tabular (0.7394) and vision ONNX models for
+          a 100-day AUC of 0.7657. B6 adds text and larger models offline, scoring 0.4523 quadratic
+          weighted kappa across five wait categories.
         </p>
 
         <h3>Long-stay precision across 507 shelter groups</h3>
@@ -743,12 +761,12 @@
         <div id="capture-chart" class="chart-wrap"></div>
         <p>
           We grouped listings by rescuer and included groups with at least five pets. The chart uses
-          the highest scores within each group. With 80/20 rotation, B5’s expected precision is 32.96%
+          the highest scores within each group. With 80/20 rotation, B5’s expected precision is 33.33%
           when each remaining pet has an equal chance at a discovery slot.
         </p>
 
         <h3>How grouping affects LightGBM scores</h3>
-        <dl class="summary-grid" id="leakage-summary"></dl>
+        <dl class="summary-grid summary-grid-4" id="leakage-summary"></dl>
         <p>
           We found 1,688 matching photo pairs across Adoption and Pawpularity using perceptual hashes
           (pHash distance ≤ 8). Zero rescuers crossed folds. We also found zero cross-fold photo matches
@@ -837,7 +855,7 @@
             <input type="number" id="budget-cached" value="60" min="0" max="100" step="5" inputmode="numeric" />
           </div>
         </form>
-        <dl class="summary-grid" id="budget-summary" aria-live="polite"></dl>
+        <dl class="summary-grid summary-grid-3" id="budget-summary" aria-live="polite"></dl>
         <div class="result-grid">
           <div class="result-card">
             <h4>Funnel &amp; revenue</h4>

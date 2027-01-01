@@ -1268,17 +1268,17 @@ function resolveCode(value, catalog, fallback = 0) {
 /* -------------------------------------------------------------------------- */
 
 const FUSION_100D_DEFAULTS = Object.freeze({
-  intercept: 0.102526,
-  w_logit_tab: 0.464312,
-  w_logit_vis: 0.682802,
-  w_photo_missing: 0.416403,
+  intercept: 0.128439,
+  w_logit_tab: 0.565738,
+  w_logit_vis: 0.599543,
+  w_photo_missing: 0.03445,
 });
 
 const FUSION_30D_DEFAULTS = Object.freeze({
-  intercept: 0.654045,
-  w_logit_tab: 0.387409,
-  w_logit_vis: 0.549092,
-  w_photo_missing: -0.022729,
+  intercept: 0.631367,
+  w_logit_tab: 0.426637,
+  w_logit_vis: 0.509722,
+  w_photo_missing: -0.306759,
 });
 
 function logit(probability) {
@@ -2507,7 +2507,7 @@ const BUDGET_DEFAULTS = Object.freeze({
   processingFeePct: 2.5,
   staffMinutesPerWeek: 30,
   hourlyRateRm: 22,
-  modelTransferMb: 9.292303,
+  modelTransferMb: 9.30243,
   coreTransferMb: 0.5,
   studioShare: 0.25,
   cachedReturnShare: 0.6,
